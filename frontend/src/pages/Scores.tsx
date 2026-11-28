@@ -9,6 +9,7 @@ import { QueryState } from '@/components/QueryState'
 import { TabToolbar } from '@/components/TabToolbar'
 import { api, errorMessage } from '@/lib/api'
 import { qk, routes } from '@/lib/keys'
+import { round2 } from '@/lib/utils'
 import { validate } from '@/lib/validate'
 
 type Item = { id: number; name: string; maxScore: number; teacherOnly: boolean }
@@ -112,7 +113,10 @@ function GridTable({
   const valueOf = (itemId: number, studentId: number) =>
     data.scores.find((s) => s.itemId === itemId && s.studentId === studentId)?.value ?? null
 
-  const fullTotal = data.items.reduce((sum, i) => sum + Number(i.maxScore), 0)
+  // รวมเฉพาะรายการที่นักเรียนเห็น ให้ตรงกับที่เด็กเห็นในหน้าของตัวเอง
+  // คะแนนดิบ (เฉพาะครู) คือคะแนนเดียวกันก่อนหาร ถ้านับด้วยจะนับซ้ำ
+  const counted = data.items.filter((i) => !i.teacherOnly)
+  const fullTotal = round2(counted.reduce((sum, i) => sum + Number(i.maxScore), 0))
 
   return (
     // ตารางกว้างเกินจอมือถือแน่ ให้เลื่อนในกล่องตัวเอง ไม่ใช่ทั้งหน้า
@@ -138,7 +142,7 @@ function GridTable({
 
         <tbody>
           {data.students.map((pupil) => {
-            const total = data.items.reduce((sum, i) => sum + (valueOf(i.id, pupil.studentId) ?? 0), 0)
+            const total = round2(counted.reduce((sum, i) => sum + (valueOf(i.id, pupil.studentId) ?? 0), 0))
 
             return (
               <tr key={pupil.studentId} className="border-b last:border-0">

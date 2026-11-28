@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
+import { round2 } from '@/lib/utils'
 
 export type ScoreRow = { id?: number; name: string; maxScore: number; value: number | null }
-
-/** ปัดทศนิยม 2 ตำแหน่ง กันผลรวมแบบ 26.500000000000004 */
-const round2 = (n: number) => Math.round(n * 100) / 100
 
 /**
  * รายการคะแนนของนักเรียนหนึ่งคนในห้องหนึ่ง · ได้/เต็ม ทีละรายการ + รวม
