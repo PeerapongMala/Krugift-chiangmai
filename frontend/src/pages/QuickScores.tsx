@@ -6,7 +6,8 @@ import { Field } from '@/components/Field'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { ScoreList, type ScoreRow } from '@/components/ScoreList'
+import type { ScoreRow } from '@/components/ScoreList'
+import { TermScores } from '@/components/TermScores'
 import { api } from '@/lib/api'
 import { routes } from '@/lib/keys'
 import { useSubmit } from '@/lib/useSubmit'
@@ -75,13 +76,10 @@ export default function QuickScores() {
           </span>
         }
       >
-        {/* แยกเป็นช่วงต่อวิชาด้วยหัวข้อ ไม่ซ้อนการ์ดในการ์ด · ชื่อวิชาคือชื่อภาคเรียนที่ครูตั้ง */}
-        <div className="grid gap-6">
-          {result.terms.map((t) => (
-            <section key={t.term} aria-label={t.term} className="grid gap-2">
-              <h2 className="text-sm font-semibold text-balance">{t.term}</h2>
-              <ScoreList items={t.items} />
-            </section>
+        {/* ต่อวิชาด้วยหัวข้อยุบ/กาง ไม่ซ้อนการ์ดในการ์ด · วิชาใหม่สุด (ตัวแรก) เปิดไว้ วิชาเก่ายุบเหลือบรรทัดเดียว */}
+        <div className="grid gap-4">
+          {result.terms.map((t, index) => (
+            <TermScores key={t.term} term={t.term} items={t.items} defaultOpen={index === 0} />
           ))}
         </div>
 

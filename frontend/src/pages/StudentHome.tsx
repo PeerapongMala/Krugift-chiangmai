@@ -6,12 +6,12 @@ import { Modal } from '@/components/Modal'
 import { Meta } from '@/components/Meta'
 import { PageHeader } from '@/components/PageHeader'
 import { QueryState } from '@/components/QueryState'
-import { ScoreList, type ScoreRow } from '@/components/ScoreList'
+import type { ScoreRow } from '@/components/ScoreList'
+import { TermScores } from '@/components/TermScores'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { qk, routes } from '@/lib/keys'
 import { useSubmit } from '@/lib/useSubmit'
-import { cn } from '@/lib/utils'
 import { validate } from '@/lib/validate'
 
 type MyRoom = { classroomId: number; classroom: string; term: string; no: number; items: ScoreRow[] }
@@ -54,39 +54,35 @@ export default function StudentHome() {
 
       <QueryState query={rooms} empty="ยังไม่มีคะแนน">
         {(list) => (
-          // การ์ด 1 ใบ = 1 วิชาในภาคเรียนหนึ่ง (เด็กอยู่ห้องเดียวต่อวิชา) ตอนนี้ครูสอนวิชาเดียวจึงมีใบเดียว
-          // จัดกลางจอไม่ให้ช่องขวาว่าง · จะมีหลายใบเมื่อเด็กเรียนหลายวิชา (คณิตเพิ่มเติม + คณิตพื้นฐาน)
-          // หรือมีคะแนนข้ามภาคเรียน ตอนนั้นค่อยแตกเป็น 2 คอลัมน์
-          <div className={cn('grid gap-4', list.length > 1 ? 'md:grid-cols-2' : 'mx-auto w-full max-w-xl')}>
-            {list.map((room) => (
-              <section
+          // การ์ด 1 ใบ = 1 วิชา (ภาคเรียนในระบบ) เรียงใหม่สุดก่อนจาก server · คอลัมน์เดียวกลางจอ
+          // วิชาใหม่สุดเปิดไว้ วิชาเก่ายุบเหลือบรรทัดเดียวพร้อมคะแนนรวม หลายเทอมแล้วหน้าจะไม่ยาวเกิน
+          <div className="mx-auto grid w-full max-w-xl gap-4">
+            {list.map((room, index) => (
+              <TermScores
                 key={room.classroomId}
-                aria-labelledby={`room-${room.classroomId}`}
+                term={room.term}
+                defaultOpen={index === 0}
                 className="rounded-lg border bg-card p-4"
-              >
-                <h2 id={`room-${room.classroomId}`} className="font-medium">
-                  {room.classroom}
-                </h2>
-                <Meta className="mb-3">
-                  <span>{room.term}</span>
-                  <span>เลขที่ {room.no}</span>
-                </Meta>
-                <ScoreList
-                  items={room.items}
-                  action={(item) => (
-                    // outline ไม่ใช่ ghost เพราะเด็กต้องเห็นตั้งแต่แรกว่ากดได้ ไม่ใช่นึกว่าเป็นข้อความเฉย ๆ
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`สอบถามคะแนน ${item.name}`}
-                      onClick={() => openModal({ item, classroom: room.classroom })}
-                    >
-                      <MessageCircleQuestion aria-hidden="true" />
-                      สอบถาม
-                    </Button>
-                  )}
-                />
-              </section>
+                meta={
+                  <>
+                    <span>ห้อง {room.classroom}</span>
+                    <span>เลขที่ {room.no}</span>
+                  </>
+                }
+                items={room.items}
+                action={(item) => (
+                  // outline ไม่ใช่ ghost เพราะเด็กต้องเห็นตั้งแต่แรกว่ากดได้ ไม่ใช่นึกว่าเป็นข้อความเฉย ๆ
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`สอบถามคะแนน ${item.name}`}
+                    onClick={() => openModal({ item, classroom: room.classroom })}
+                  >
+                    <MessageCircleQuestion aria-hidden="true" />
+                    สอบถาม
+                  </Button>
+                )}
+              />
             ))}
           </div>
         )}
