@@ -36,6 +36,10 @@ public static partial class TeacherBookParser
     /// ชีทที่ไม่มีหัวตาราง (เช่น ชีทสรุปคะแนนรวม) ไม่ใช่ห้องเรียน ข้ามได้เลย ไม่ใช่จุดผิด
     public static bool IsRoomSheet(BookSheet sheet) => FindHeaderRow(sheet) != 0;
 
+    /// ต่อท้ายชื่อรายการคะแนนดิบ (และ SourceKey) · ใช้บอกว่ารายการนี้คือคะแนนสอบเดียวกับคู่ที่หารแล้ว
+    /// คะแนนรวมจึงต้องไม่นับรายการนี้ แม้ครูจะเปิดให้นักเรียนเห็น · ห้ามเปลี่ยนคำนี้ (นำเข้าซ้ำจะจับคู่ไม่เจอ)
+    public const string RawMarker = "(คะแนนดิบ)";
+
     /// <param name="roundScores">
     /// ปัดคะแนนของรายการที่นักเรียนเห็นให้เป็นจำนวนเต็ม (คะแนนดิบของครูไม่ถูกแตะ)
     /// ครูขอ เพราะคะแนนที่หารแล้วในไฟล์เป็นเลขอย่าง 7.33 ซึ่งอ่านยากสำหรับเด็ก
@@ -143,7 +147,7 @@ public static partial class TeacherBookParser
             if (hasScaled)
             {
                 items.Add(new BookItem(scaledColumn, UniqueName(name, Cells.ColumnLetter(scaledColumn), used), scaledMax!.Value));
-                items.Add(new BookItem(c, UniqueName($"{name} (คะแนนดิบ)", Cells.ColumnLetter(c), used), rawMax, TeacherOnly: true));
+                items.Add(new BookItem(c, UniqueName($"{name} {RawMarker}", Cells.ColumnLetter(c), used), rawMax, TeacherOnly: true));
                 c = scaledColumn;
             }
             else

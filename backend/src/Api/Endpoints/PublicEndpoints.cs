@@ -1,6 +1,7 @@
 using Api.Auth;
 using Api.Common;
 using Api.Data;
+using Api.Import;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
@@ -97,6 +98,7 @@ public static class PublicEndpoints
                     i.ClassroomId,
                     i.Name,
                     i.MaxScore,
+                    IsRaw = i.SourceKey.Contains(TeacherBookParser.RawMarker),
                     Value = db.Scores
                         .Where(s => s.ItemId == i.Id && s.StudentId == studentId)
                         .Select(s => s.Value)
@@ -113,15 +115,17 @@ public static class PublicEndpoints
                 Terms = enrollments.Select(e =>
                 {
                     var mine = items.Where(i => i.ClassroomId == e.ClassroomId)
-                        .Select(i => new { i.Name, i.MaxScore, i.Value })
+                        .Select(i => new { i.Name, i.MaxScore, i.IsRaw, i.Value })
                         .ToList();
+                    // รวมเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบไม่ถูกนับเป็นคะแนนที่หายไป
+                    // ไม่นับคะแนนดิบ เพราะเป็นคะแนนสอบเดียวกับคู่ที่หารแล้ว นับด้วยจะนับซ้ำ
+                    var counted = mine.Where(i => i.Value != null && !i.IsRaw).ToList();
                     return new
                     {
                         e.Term,
                         Items = mine,
-                        // รวมเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบไม่ถูกนับเป็นคะแนนที่หายไป
-                        Total = mine.Sum(i => i.Value ?? 0),
-                        Full = mine.Where(i => i.Value != null).Sum(i => i.MaxScore),
+                        Total = counted.Sum(i => i.Value ?? 0),
+                        Full = counted.Sum(i => i.MaxScore),
                     };
                 }),
             });

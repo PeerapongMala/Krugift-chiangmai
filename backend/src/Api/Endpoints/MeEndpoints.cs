@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Api.Auth;
 using Api.Data;
+using Api.Import;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
@@ -36,6 +37,8 @@ public static class MeEndpoints
                             i.Id,
                             i.Name,
                             i.MaxScore,
+                            // คะแนนดิบที่ครูเปิดให้เห็น แสดงได้แต่ไม่นับในคะแนนรวม (คะแนนสอบเดียวกับคู่ที่หารแล้ว)
+                            IsRaw = i.SourceKey.Contains(TeacherBookParser.RawMarker),
                             Value = db.Scores
                                 .Where(s => s.ItemId == i.Id && s.StudentId == studentId)
                                 .Select(s => s.Value)
