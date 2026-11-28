@@ -2,15 +2,16 @@ import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { AuthCard } from '@/components/AuthCard'
+import { Combobox } from '@/components/Combobox'
 import { Field } from '@/components/Field'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { RoomCombobox } from '@/components/RoomCombobox'
 import type { ScoreRow } from '@/components/ScoreList'
 import { TermScores } from '@/components/TermScores'
 import { api } from '@/lib/api'
 import { routes } from '@/lib/keys'
+import { numberMatcher, roomMatcher } from '@/lib/matchers'
 import { useSubmit } from '@/lib/useSubmit'
 import { validate } from '@/lib/validate'
 
@@ -24,12 +25,10 @@ type Result = {
   terms: { term: string; items: ScoreRow[] }[]
 }
 
-// เลขที่ใช้ select ของเบราว์เซอร์ เพราะบนมือถือมันเด้ง picker ของเครื่องขึ้นมา กดง่ายกว่า dropdown ที่ทำเอง
-// (ห้องใช้ RoomCombobox เพราะห้องเยอะขึ้นเรื่อย ๆ พิมพ์กรองเร็วกว่าเลื่อนหา)
-// ตอน disabled ต้องดูต่างจริง ๆ ไม่งั้นเด็กกดแล้วงงว่าทำไมไม่มีอะไรขึ้น
-const selectClass =
-  'h-10 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
-  'disabled:cursor-not-allowed disabled:border-dashed disabled:bg-muted disabled:text-muted-foreground'
+/** เลือกเสร็จแล้วเลื่อนไปช่องถัดไปให้เลย จะได้ไม่ต้องเล็งกดเองอีกทีบนมือถือ */
+function focusNext(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.focus())
+}
 
 function roomPlaceholder(isPending: boolean, count: number) {
   if (isPending) return 'กำลังโหลด...'
@@ -37,7 +36,7 @@ function roomPlaceholder(isPending: boolean, count: number) {
 }
 
 /**
- * ดูคะแนนด่วนโดยไม่ต้องล็อกอิน — ห้อง (พิมพ์กรองหรือเลือก) + เลขที่ (dropdown) + รหัสนักเรียน (พิมพ์)
+ * ดูคะแนนด่วนโดยไม่ต้องล็อกอิน — ห้อง + เลขที่ (combobox พิมพ์หาหรือกดเลือก) + รหัสนักเรียน (พิมพ์)
  * ไม่มี dropdown ชื่อ เพราะหน้านี้เปิดสาธารณะ จะกลายเป็นใครก็ดูรายชื่อเด็กทั้งห้องได้
  * เลือกห้องครั้งเดียวได้คะแนนทุกวิชาที่ครูเปิดไว้ เด็กไม่ต้องรู้ว่าตัวเองอยู่ภาคเรียนไหน
  * ผลลัพธ์อยู่ในหน้านี้เท่านั้น ไม่เก็บลงเครื่อง iPad ที่ใช้ร่วมกันคนต่อไปจะไม่เห็นของคนก่อน
@@ -45,17 +44,18 @@ function roomPlaceholder(isPending: boolean, count: number) {
 export default function QuickScores() {
   const rooms = useQuery({ queryKey: ['public', 'classrooms'], queryFn: () => api<PublicRoom[]>('/public/classrooms') })
   const [roomName, setRoomName] = useState('')
+  const [no, setNo] = useState('')
   const [result, setResult] = useState<Result | null>(null)
   const { busy, error, run, check } = useSubmit()
 
   const roomNames = rooms.data?.map((r) => r.name) ?? []
   const room = rooms.data?.find((r) => r.name === roomName)
+  const nos = room?.nos.map(String) ?? []
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const studentCode = String(form.get('studentCode') ?? '')
-    const no = Number(form.get('no'))
 
     if (!check(!roomName ? 'กรุณาเลือกห้อง' : !no ? 'กรุณาเลือกเลขที่' : validate.studentCode(studentCode))) return
 
@@ -63,7 +63,7 @@ export default function QuickScores() {
       setResult(
         await api<Result>('/public/scores', {
           method: 'POST',
-          json: { classroom: roomName, no, studentCode },
+          json: { classroom: roomName, no: Number(no), studentCode },
         }),
       )
     })
@@ -87,7 +87,14 @@ export default function QuickScores() {
         </div>
 
         <div className="grid gap-2">
-          <Button variant="outline" onClick={() => setResult(null)}>
+          {/* คงห้องไว้ (iPad ห้องเดียวกันใช้ต่อกัน) แต่ล้างเลขที่ คนถัดไปจะได้ไม่เห็นของคนก่อน */}
+          <Button
+            variant="outline"
+            onClick={() => {
+              setNo('')
+              setResult(null)
+            }}
+          >
             กรอกใหม่
           </Button>
           <p className="text-center text-xs text-muted-foreground">
@@ -106,31 +113,41 @@ export default function QuickScores() {
       <form onSubmit={onSubmit} className="grid gap-4">
         <div className="grid gap-2">
           <Label htmlFor="room">ห้อง</Label>
-          <RoomCombobox
+          <Combobox
             id="room"
-            rooms={roomNames}
+            items={roomNames}
             value={roomName}
             onChange={(next) => {
+              // เปลี่ยนห้องแล้วล้างเลขที่ เลขที่ของห้องเก่าจะได้ไม่ค้าง
+              if (next !== roomName) setNo('')
               setRoomName(next)
-              // เลื่อนไปช่องถัดไปให้เลย จะได้ไม่ต้องเล็งกดเองอีกทีบนมือถือ
-              if (next) requestAnimationFrame(() => document.getElementById('no')?.focus())
+              if (next) focusNext('no')
             }}
+            matcher={roomMatcher}
             placeholder={roomPlaceholder(rooms.isPending, roomNames.length)}
+            emptyText="ไม่พบห้องนี้ · ลองพิมพ์แค่ตัวเลข เช่น 14"
             disabled={rooms.isPending || roomNames.length === 0}
           />
         </div>
 
         <div className="grid gap-2">
           <Label htmlFor="no">เลขที่</Label>
-          {/* key ทำให้ล้างค่าที่เลือกไว้เมื่อเปลี่ยนห้อง เลขที่ของห้องเก่าจะได้ไม่ค้าง */}
-          <select key={roomName} id="no" name="no" defaultValue="" className={selectClass} disabled={!room}>
-            <option value="">{room ? 'เลือกเลขที่' : 'เลือกห้องก่อน'}</option>
-            {room?.nos.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          {/* key: เปลี่ยนห้องแล้วล้างข้อความที่พิมพ์ค้างในช่องเลขที่ด้วย */}
+          <Combobox
+            key={roomName}
+            id="no"
+            items={nos}
+            value={no}
+            onChange={(next) => {
+              setNo(next)
+              if (next) focusNext('studentCode')
+            }}
+            matcher={numberMatcher}
+            placeholder={room ? 'พิมพ์หรือเลือกเลขที่' : 'เลือกห้องก่อน'}
+            emptyText="ไม่มีเลขที่นี้ในห้องนี้"
+            disabled={!room}
+            inputMode="numeric"
+          />
         </div>
 
         <Field label="รหัสนักเรียน" name="studentCode" inputMode="numeric" autoComplete="off" required />
