@@ -12,7 +12,7 @@ import { qk, routes } from '@/lib/keys'
 import { round2 } from '@/lib/utils'
 import { validate } from '@/lib/validate'
 
-type Item = { id: number; name: string; maxScore: number; teacherOnly: boolean }
+type Item = { id: number; name: string; maxScore: number; teacherOnly: boolean; isRaw: boolean }
 type Pupil = { studentId: number; no: number; studentCode: string; firstName: string; lastName: string }
 type Cell = { itemId: number; studentId: number; value: number }
 type Grid = { termId: number; items: Item[]; students: Pupil[]; scores: Cell[] }
@@ -114,8 +114,8 @@ function GridTable({
     data.scores.find((s) => s.itemId === itemId && s.studentId === studentId)?.value ?? null
 
   // รวมเฉพาะรายการที่นักเรียนเห็น ให้ตรงกับที่เด็กเห็นในหน้าของตัวเอง
-  // คะแนนดิบ (เฉพาะครู) คือคะแนนเดียวกันก่อนหาร ถ้านับด้วยจะนับซ้ำ
-  const counted = data.items.filter((i) => !i.teacherOnly)
+  // ไม่นับคะแนนดิบแม้ครูเปิดให้เห็น เพราะเป็นคะแนนสอบเดียวกับคู่ที่หารแล้ว นับด้วยจะนับซ้ำ
+  const counted = data.items.filter((i) => !i.teacherOnly && !i.isRaw)
   const fullTotal = round2(counted.reduce((sum, i) => sum + Number(i.maxScore), 0))
 
   return (

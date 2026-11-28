@@ -1,10 +1,13 @@
 import { round2 } from '@/lib/utils'
 
-type Scored = { maxScore: number; value: number | null }
+type Scored = { maxScore: number; value: number | null; isRaw?: boolean }
 
-/** คะแนนรวม · นับเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบจะได้ไม่ถูกนับเป็นคะแนนที่หายไป */
+/**
+ * คะแนนรวม · นับเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบจะได้ไม่ถูกนับเป็นคะแนนที่หายไป
+ * ไม่นับคะแนนดิบ (isRaw) เพราะเป็นคะแนนสอบเดียวกับคู่ที่หารแล้ว นับด้วยจะนับซ้ำ (4.3/5 + 34/40 ≠ 38.3/45)
+ */
 export function scoreTotals(items: Scored[]) {
-  const graded = items.filter((i) => i.value !== null)
+  const graded = items.filter((i) => i.value !== null && !i.isRaw)
   return {
     graded: graded.length,
     total: round2(graded.reduce((sum, i) => sum + (i.value ?? 0), 0)),

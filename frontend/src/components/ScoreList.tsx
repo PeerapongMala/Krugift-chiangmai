@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { scoreTotals } from '@/lib/scores'
 
-export type ScoreRow = { id?: number; name: string; maxScore: number; value: number | null }
+/** isRaw = คะแนนดิบที่ครูเปิดให้เห็น แสดงได้แต่ไม่นับในรวม */
+export type ScoreRow = { id?: number; name: string; maxScore: number; value: number | null; isRaw?: boolean }
 
 /**
  * รายการคะแนนของนักเรียนหนึ่งคนในห้องหนึ่ง · ได้/เต็ม ทีละรายการ + รวม
@@ -25,7 +26,10 @@ export function ScoreList({
     <ul className="grid gap-2">
       {items.map((item, index) => (
         <li key={`${index}-${item.name}`} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-          <span className="min-w-0 truncate text-sm">{item.name}</span>
+          <span className="min-w-0 text-sm">
+            <span className="block truncate">{item.name}</span>
+            {item.isRaw && <span className="block text-xs text-muted-foreground">ไม่นับในรวม</span>}
+          </span>
           <span className="shrink-0 text-sm tabular-nums">
             {/* ยังไม่กรอก แสดงขีด ไม่ใช่ 0 เด็กจะได้ไม่ตกใจว่าได้ศูนย์ */}
             <b>{item.value ?? '—'}</b>
