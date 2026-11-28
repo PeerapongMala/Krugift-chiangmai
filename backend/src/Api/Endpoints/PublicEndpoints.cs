@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
 
-public record QuickScoreRequest(int ClassroomId, int No, string StudentCode);
+/// Classroom = ชื่อห้อง (เช่น ม.1/1) ไม่ใช่ id · ห้องชื่อเดียวกันในหลายภาคเรียนเลือกครั้งเดียว ได้ผลทุกวิชา
+public record QuickScoreRequest(string Classroom, int No, string StudentCode);
 
 /// <summary>
 /// ดูคะแนนด่วนโดยไม่ต้องล็อกอิน — เลือกห้อง + เลขที่ แล้วพิมพ์รหัสนักเรียน
@@ -28,19 +29,20 @@ public static class PublicEndpoints
         var g = app.MapGroup("/api/public");
 
         // ห้องสำหรับ dropdown พร้อมเลขที่ที่มีจริง · ไม่ส่งชื่อนักเรียนออกไปเด็ดขาด
+        // รวมห้องชื่อเดียวกันของทุกภาคเรียนที่เปิดอยู่เป็นตัวเลือกเดียว เด็กคนเดียวกันอยู่ ม.1/6 ทั้งสองวิชา
+        // ไม่ต้องให้เด็กรู้ว่าตัวเองอยู่ "ภาคเรียน" ไหน · ผลลัพธ์แยกให้เป็นรายวิชาเอง
         g.MapGet("/classrooms", async (AppDbContext db) =>
-            Results.Ok(await db.Classrooms
+        {
+            var rooms = await db.Classrooms
                 .Where(c => c.Term.PublicScores)
-                .OrderByDescending(c => c.Term.CreatedAt)
-                .ThenBy(c => c.Name)
-                .Select(c => new
-                {
-                    c.Id,
-                    c.Name,
-                    Term = c.Term.Name,
-                    Nos = c.Enrollments.OrderBy(e => e.No).Select(e => e.No).ToList(),
-                })
-                .ToListAsync())).RequireRateLimiting(AuthSetup.PublicLimit);
+                .Select(c => new { c.Name, Nos = c.Enrollments.Select(e => e.No).ToList() })
+                .ToListAsync();
+
+            return Results.Ok(rooms
+                .GroupBy(r => r.Name)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new { Name = g.Key, Nos = g.SelectMany(r => r.Nos).Distinct().Order().ToList() }));
+        }).RequireRateLimiting(AuthSetup.PublicLimit);
 
         g.MapPost("/scores", async (QuickScoreRequest req, AppDbContext db, LookupLockout lockout, HttpContext http) =>
         {
@@ -59,26 +61,40 @@ public static class PublicEndpoints
             var code = req.StudentCode?.Trim() ?? "";
             if (Validate.StudentCode(code) is not null) return Wrong();
 
-            var enrollment = await db.Enrollments
-                .Include(e => e.Student)
-                .Include(e => e.Classroom).ThenInclude(c => c.Term)
-                .FirstOrDefaultAsync(e =>
-                    e.ClassroomId == req.ClassroomId
+            var room = req.Classroom?.Trim() ?? "";
+            if (room.Length == 0) return Wrong();
+
+            // ทุกภาคเรียนที่เปิดอยู่ซึ่ง ห้อง + เลขที่ + รหัส ตรงกันครบ · ภาคเรียนใหม่สุดขึ้นก่อน
+            // เด็กที่ย้ายห้องหรือเปลี่ยนเลขที่ระหว่างเทอม จะเห็นเฉพาะวิชาที่ตรงกับที่กรอก (ล็อกอินดูได้ครบ)
+            var enrollments = await db.Enrollments
+                .Where(e =>
+                    e.Classroom.Name == room
                     && e.No == req.No
                     && e.Student.StudentCode == code
-                    && e.Classroom.Term.PublicScores);
-            if (enrollment is null) return Wrong();
+                    && e.Classroom.Term.PublicScores)
+                .OrderByDescending(e => e.Classroom.Term.CreatedAt)
+                .Select(e => new
+                {
+                    e.StudentId,
+                    e.ClassroomId,
+                    Term = e.Classroom.Term.Name,
+                    Name = e.Student.FirstName + " " + e.Student.LastName,
+                })
+                .ToListAsync();
+            if (enrollments.Count == 0) return Wrong();
 
             // กรอกถูกแล้วล้างยอดที่เคยผิดทิ้ง เด็กที่พิมพ์พลาดไปสองสามทีจะได้ไม่มียอดค้าง
             lockout.Clear(ip);
 
-            var studentId = enrollment.StudentId;
+            var studentId = enrollments[0].StudentId;
+            var classroomIds = enrollments.Select(e => e.ClassroomId).ToList();
             var items = await db.Items
                 // รายการที่ครูดูคนเดียวไม่โผล่ในหน้าสาธารณะเช่นกัน
-                .Where(i => i.ClassroomId == req.ClassroomId && !i.TeacherOnly)
+                .Where(i => classroomIds.Contains(i.ClassroomId) && !i.TeacherOnly)
                 .OrderBy(i => i.SortOrder).ThenBy(i => i.Id)
                 .Select(i => new
                 {
+                    i.ClassroomId,
                     i.Name,
                     i.MaxScore,
                     Value = db.Scores
@@ -90,15 +106,24 @@ public static class PublicEndpoints
 
             return Results.Ok(new
             {
-                Name = $"{enrollment.Student.FirstName} {enrollment.Student.LastName}",
-                Classroom = enrollment.Classroom.Name,
+                enrollments[0].Name,
+                Classroom = room,
                 // เลขที่ที่คนกรอกเข้ามาเอง ส่งกลับไปแสดงบนหน้าผล จะได้มั่นใจว่าเปิดถูกคน
-                enrollment.No,
-                Term = enrollment.Classroom.Term.Name,
-                Items = items,
-                // รวมเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบไม่ถูกนับเป็นคะแนนที่หายไป
-                Total = items.Sum(i => i.Value ?? 0),
-                Full = items.Where(i => i.Value != null).Sum(i => i.MaxScore),
+                req.No,
+                Terms = enrollments.Select(e =>
+                {
+                    var mine = items.Where(i => i.ClassroomId == e.ClassroomId)
+                        .Select(i => new { i.Name, i.MaxScore, i.Value })
+                        .ToList();
+                    return new
+                    {
+                        e.Term,
+                        Items = mine,
+                        // รวมเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบไม่ถูกนับเป็นคะแนนที่หายไป
+                        Total = mine.Sum(i => i.Value ?? 0),
+                        Full = mine.Where(i => i.Value != null).Sum(i => i.MaxScore),
+                    };
+                }),
             });
         }).RequireRateLimiting(AuthSetup.PublicLimit);
     }

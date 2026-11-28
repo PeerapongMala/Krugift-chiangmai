@@ -72,6 +72,17 @@ def value(group, name, got):
     lines.append("%s|%s|=|%s" % (group, name, got))
 
 
+# ห้องของภาคเรียนทดสอบ · ดูคะแนนด่วนเลือกห้องด้วยชื่อ (ห้องชื่อเดียวกันหลายวิชาเป็นตัวเลือกเดียว)
+ROOM_NAME = "ม.3/1"
+ROOM2_NAME = "ม.3/2"
+
+
+def public_term(res):
+    """ผลดูคะแนนด่วนของภาคเรียนทดสอบ · server ตอบเป็นรายวิชา ใหม่สุดก่อน ภาคเรียนทดสอบสร้างล่าสุดจึงอยู่ตัวแรก"""
+    terms = res.get("terms") if isinstance(res, dict) else None
+    return terms[0] if terms else None
+
+
 def wait_for_api():
     for _ in range(40):
         try:
@@ -126,10 +137,10 @@ def run():
 
     # ---------------------------------------------------------------- ห้องเรียน
     g = "ROOM"
-    status, room = owner("POST", "/api/terms/%d/classrooms" % term_id, {"name": "ม.3/1"})
+    status, room = owner("POST", "/api/terms/%d/classrooms" % term_id, {"name": ROOM_NAME})
     record(g, "สร้างห้อง", status)
     room_id = room["id"]
-    status, room2 = owner("POST", "/api/terms/%d/classrooms" % term_id, {"name": "ม.3/2"})
+    status, room2 = owner("POST", "/api/terms/%d/classrooms" % term_id, {"name": ROOM2_NAME})
     room2_id = room2["id"]
     record(g, "ชื่อห้องซ้ำ", *owner("POST", "/api/terms/%d/classrooms" % term_id, {"name": "ม.3/1"}))
     record(g, "ชื่อห้องว่าง", *owner("POST", "/api/terms/%d/classrooms" % term_id, {"name": " "}))
@@ -367,12 +378,13 @@ def run():
     record(g, "นักเรียนสอบถามรายการที่ซ่อน", *hide("POST", "/api/appeals", {"itemId": hidden_id, "body": "ขอดูคะแนนหน่อย"}))
 
     pub2 = Client()
-    status, res = pub2("POST", "/api/public/scores", {"classroomId": room_id, "no": 20, "studentCode": "90001"})
+    status, res = pub2("POST", "/api/public/scores", {"classroom": ROOM_NAME, "no": 20, "studentCode": "90001"})
     record(g, "ดูคะแนนด่วนหลังมีรายการซ่อน", status)
+    card = public_term(res)
     value(g, "  หน้าสาธารณะไม่เห็นรายการที่ซ่อน",
-          "คะแนนดิบทดสอบ" not in [i["name"] for i in res["items"]] if isinstance(res, dict) else None)
+          "คะแนนดิบทดสอบ" not in [i["name"] for i in card["items"]] if card else None)
     value(g, "  คะแนนรวมนับเฉพาะรายการที่มีคะแนนแล้ว",
-          "%s / %s" % (res.get("total"), res.get("full")) if isinstance(res, dict) else None)
+          "%s / %s" % (card.get("total"), card.get("full")) if card else None)
 
     record(g, "ครูเปลี่ยนรายการซ่อนให้นักเรียนเห็นได้",
            *owner("PATCH", term_items + "/visibility", {"name": "คะแนนดิบทดสอบ", "visible": True}))
@@ -723,27 +735,30 @@ def run():
     pub = Client()
     status, rooms = pub("GET", "/api/public/classrooms")
     record(g, "ดึงห้องสำหรับ dropdown", status)
-    mine = next((r for r in rooms if r["id"] == room_id), None)
+    mine = next((r for r in rooms if r["name"] == ROOM_NAME), None)
     value(g, "  ห้องที่เปิดอยู่ใน dropdown", mine is not None)
     value(g, "  เลขที่ที่มีจริง", mine["nos"] if mine else None)
+    value(g, "  ห้องชื่อเดียวกันมีตัวเลือกเดียว", len([r for r in rooms if r["name"] == ROOM_NAME]))
     dumped = json.dumps(rooms, ensure_ascii=False)
     value(g, "  ไม่มีชื่อหรือรหัสนักเรียนหลุด", "เอใหม่" not in dumped and "90001" not in dumped and "firstName" not in dumped)
-    status, res = pub("POST", "/api/public/scores", {"classroomId": room_id, "no": 20, "studentCode": "90001"})
+    status, res = pub("POST", "/api/public/scores", {"classroom": ROOM_NAME, "no": 20, "studentCode": "90001"})
     record(g, "กรอกครบถูกต้อง", status)
+    card = public_term(res)
     value(g, "  ชื่อที่แสดง", res.get("name") if isinstance(res, dict) else None)
-    value(g, "  คะแนนรวม", "%s / %s" % (res.get("total"), res.get("full")) if isinstance(res, dict) else None)
-    record(g, "รหัสผิด", *pub("POST", "/api/public/scores", {"classroomId": room_id, "no": 20, "studentCode": "99999"}))
-    record(g, "เลขที่ผิด", *pub("POST", "/api/public/scores", {"classroomId": room_id, "no": 2, "studentCode": "90001"}))
-    record(g, "ห้องผิด", *pub("POST", "/api/public/scores", {"classroomId": room2_id, "no": 20, "studentCode": "90001"}))
-    record(g, "รหัสมีอักขระแปลก", *pub("POST", "/api/public/scores", {"classroomId": room_id, "no": 20, "studentCode": "9000#"}))
+    value(g, "  คะแนนรวม", "%s / %s" % (card.get("total"), card.get("full")) if card else None)
+    record(g, "รหัสผิด", *pub("POST", "/api/public/scores", {"classroom": ROOM_NAME, "no": 20, "studentCode": "99999"}))
+    record(g, "เลขที่ผิด", *pub("POST", "/api/public/scores", {"classroom": ROOM_NAME, "no": 2, "studentCode": "90001"}))
+    record(g, "ห้องผิด", *pub("POST", "/api/public/scores", {"classroom": ROOM2_NAME, "no": 20, "studentCode": "90001"}))
+    record(g, "ห้องว่าง", *pub("POST", "/api/public/scores", {"classroom": "", "no": 20, "studentCode": "90001"}))
+    record(g, "รหัสมีอักขระแปลก", *pub("POST", "/api/public/scores", {"classroom": ROOM_NAME, "no": 20, "studentCode": "9000#"}))
     value(g, "  ไม่สร้าง cookie", len(pub.jar))
     record(g, "คนไม่ล็อกอินสั่งปิด", *pub("PATCH", "/api/terms/%d/public-scores" % term_id, {"enabled": False}))
     record(g, "ครูอื่นสั่งปิดของภาคเรียนเรา", *other("PATCH", "/api/terms/%d/public-scores" % term_id, {"enabled": False}))
     record(g, "เจ้าของสั่งปิด", *owner("PATCH", "/api/terms/%d/public-scores" % term_id, {"enabled": False}))
     status, rooms = pub("GET", "/api/public/classrooms")
-    value(g, "  ปิดแล้วห้องหายจาก dropdown", all(r["id"] != room_id for r in rooms))
+    value(g, "  ปิดแล้วห้องหายจาก dropdown", all(r["name"] != ROOM_NAME for r in rooms))
     record(g, "ปิดแล้วกรอกถูกก็ดูไม่ได้", *pub("POST", "/api/public/scores",
-                                              {"classroomId": room_id, "no": 20, "studentCode": "90001"}))
+                                              {"classroom": ROOM_NAME, "no": 20, "studentCode": "90001"}))
     record(g, "เจ้าของเปิดกลับ", *owner("PATCH", "/api/terms/%d/public-scores" % term_id, {"enabled": True}))
 
     # ---------------------------------------------------------------- เจ้าของ
