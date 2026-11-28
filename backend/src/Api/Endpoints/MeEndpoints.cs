@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Api.Auth;
+using Api.Common;
 using Api.Data;
-using Api.Import;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
@@ -18,7 +18,7 @@ public static class MeEndpoints
         {
             var studentId = user.UserId();
 
-            return Results.Ok(await db.Enrollments
+            var enrollments = await db.Enrollments
                 .Where(e => e.StudentId == studentId)
                 .OrderByDescending(e => e.Classroom.Term.CreatedAt)
                 .ThenBy(e => e.Classroom.Name)
@@ -32,21 +32,28 @@ public static class MeEndpoints
                     Items = e.Classroom.Items
                         .Where(i => !i.TeacherOnly)
                         .OrderBy(i => i.SortOrder).ThenBy(i => i.Id)
-                        .Select(i => new
-                        {
+                        .Select(i => new ItemRow(
                             i.Id,
                             i.Name,
                             i.MaxScore,
-                            // คะแนนดิบที่ครูเปิดให้เห็น แสดงได้แต่ไม่นับในคะแนนรวม (คะแนนสอบเดียวกับคู่ที่หารแล้ว)
-                            IsRaw = i.SourceKey.Contains(TeacherBookParser.RawMarker),
-                            Value = db.Scores
+                            i.SourceKey,
+                            db.Scores
                                 .Where(s => s.ItemId == i.Id && s.StudentId == studentId)
                                 .Select(s => s.Value)
-                                .FirstOrDefault(),
-                        })
+                                .FirstOrDefault()))
                         .ToList(),
                 })
-                .ToListAsync());
+                .ToListAsync();
+
+            // คะแนนจริงที่ครูเปิดให้เห็นถูกรวมเป็นบรรทัดรองของคู่ที่หารแล้ว (ScoreLines) ไม่แยกการ์ด
+            return Results.Ok(enrollments.Select(e => new
+            {
+                e.ClassroomId,
+                e.Classroom,
+                e.Term,
+                e.No,
+                Items = ScoreLines.Fold(e.Items),
+            }));
         });
     }
 }

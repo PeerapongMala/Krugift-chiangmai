@@ -1,8 +1,18 @@
 import type { ReactNode } from 'react'
 import { scoreTotals } from '@/lib/scores'
 
-/** isRaw = คะแนนดิบที่ครูเปิดให้เห็น แสดงได้แต่ไม่นับในรวม */
-export type ScoreRow = { id?: number; name: string; maxScore: number; value: number | null; isRaw?: boolean }
+/**
+ * raw = คะแนนจริงก่อนหารของการสอบเดียวกัน (เช่น 34 / 40) ที่ครูเปิดให้เห็น · แสดงเป็นบรรทัดรอง ไม่นับในรวม
+ * isRaw = คะแนนดิบที่หาคู่ไม่เจอ แสดงเป็นแถวของตัวเองแต่ไม่นับในรวม
+ */
+export type ScoreRow = {
+  id?: number
+  name: string
+  maxScore: number
+  value: number | null
+  isRaw?: boolean
+  raw?: { maxScore: number; value: number | null } | null
+}
 
 /**
  * รายการคะแนนของนักเรียนหนึ่งคนในห้องหนึ่ง · ได้/เต็ม ทีละรายการ + รวม
@@ -28,6 +38,12 @@ export function ScoreList({
         <li key={`${index}-${item.name}`} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
           <span className="min-w-0 text-sm">
             <span className="block truncate">{item.name}</span>
+            {/* อยู่ในแถวเดียวกับคะแนนที่หารแล้ว ตาเห็นว่าเป็นที่มาของคะแนนนี้ ไม่ใช่คะแนนอีกชิ้นที่ต้องเอาไปบวก */}
+            {item.raw && (
+              <span className="block text-xs text-muted-foreground tabular-nums">
+                คะแนนจริง {item.raw.value ?? '—'} / {item.raw.maxScore}
+              </span>
+            )}
             {item.isRaw && <span className="block text-xs text-muted-foreground">ไม่นับในรวม</span>}
           </span>
           <span className="shrink-0 text-sm tabular-nums">

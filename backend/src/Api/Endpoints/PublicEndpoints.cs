@@ -1,7 +1,6 @@
 using Api.Auth;
 using Api.Common;
 using Api.Data;
-using Api.Import;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
@@ -95,10 +94,11 @@ public static class PublicEndpoints
                 .OrderBy(i => i.SortOrder).ThenBy(i => i.Id)
                 .Select(i => new
                 {
+                    i.Id,
                     i.ClassroomId,
                     i.Name,
                     i.MaxScore,
-                    IsRaw = i.SourceKey.Contains(TeacherBookParser.RawMarker),
+                    i.SourceKey,
                     Value = db.Scores
                         .Where(s => s.ItemId == i.Id && s.StudentId == studentId)
                         .Select(s => s.Value)
@@ -114,16 +114,19 @@ public static class PublicEndpoints
                 req.No,
                 Terms = enrollments.Select(e =>
                 {
-                    var mine = items.Where(i => i.ClassroomId == e.ClassroomId)
-                        .Select(i => new { i.Name, i.MaxScore, i.IsRaw, i.Value })
-                        .ToList();
+                    // คะแนนจริงที่ครูเปิดให้เห็นถูกรวมเป็นบรรทัดรองของคู่ที่หารแล้ว (ScoreLines) ไม่แยกการ์ด
+                    var mine = ScoreLines.Fold(items
+                        .Where(i => i.ClassroomId == e.ClassroomId)
+                        .Select(i => new ItemRow(i.Id, i.Name, i.MaxScore, i.SourceKey, i.Value))
+                        .ToList());
                     // รวมเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบไม่ถูกนับเป็นคะแนนที่หายไป
-                    // ไม่นับคะแนนดิบ เพราะเป็นคะแนนสอบเดียวกับคู่ที่หารแล้ว นับด้วยจะนับซ้ำ
+                    // ไม่นับคะแนนดิบที่หาคู่ไม่เจอ เพราะเป็นคะแนนสอบเดียวกับคู่ที่หารแล้ว นับด้วยจะนับซ้ำ
                     var counted = mine.Where(i => i.Value != null && !i.IsRaw).ToList();
                     return new
                     {
                         e.Term,
-                        Items = mine,
+                        // ไม่ส่ง Id ออกหน้าสาธารณะ หน้านี้ไม่มีปุ่มสอบถาม
+                        Items = mine.Select(i => new { i.Name, i.MaxScore, i.IsRaw, i.Value, i.Raw }),
                         Total = counted.Sum(i => i.Value ?? 0),
                         Full = counted.Sum(i => i.MaxScore),
                     };
