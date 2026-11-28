@@ -6,6 +6,7 @@ import { Field } from '@/components/Field'
 import { FormError } from '@/components/FormError'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { RoomCombobox } from '@/components/RoomCombobox'
 import type { ScoreRow } from '@/components/ScoreList'
 import { TermScores } from '@/components/TermScores'
 import { api } from '@/lib/api'
@@ -23,7 +24,8 @@ type Result = {
   terms: { term: string; items: ScoreRow[] }[]
 }
 
-// ใช้ select ของเบราว์เซอร์ เพราะบนมือถือมันเด้ง picker ของเครื่องขึ้นมา กดง่ายกว่า dropdown ที่ทำเอง
+// เลขที่ใช้ select ของเบราว์เซอร์ เพราะบนมือถือมันเด้ง picker ของเครื่องขึ้นมา กดง่ายกว่า dropdown ที่ทำเอง
+// (ห้องใช้ RoomCombobox เพราะห้องเยอะขึ้นเรื่อย ๆ พิมพ์กรองเร็วกว่าเลื่อนหา)
 // ตอน disabled ต้องดูต่างจริง ๆ ไม่งั้นเด็กกดแล้วงงว่าทำไมไม่มีอะไรขึ้น
 const selectClass =
   'h-10 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
@@ -31,11 +33,11 @@ const selectClass =
 
 function roomPlaceholder(isPending: boolean, count: number) {
   if (isPending) return 'กำลังโหลด...'
-  return count === 0 ? 'ยังไม่มีห้องที่เปิดให้ดูคะแนน' : 'เลือกห้อง'
+  return count === 0 ? 'ยังไม่มีห้องที่เปิดให้ดูคะแนน' : 'พิมพ์หรือเลือกห้อง เช่น 1/4'
 }
 
 /**
- * ดูคะแนนด่วนโดยไม่ต้องล็อกอิน — ห้อง (dropdown) + เลขที่ (dropdown) + รหัสนักเรียน (พิมพ์)
+ * ดูคะแนนด่วนโดยไม่ต้องล็อกอิน — ห้อง (พิมพ์กรองหรือเลือก) + เลขที่ (dropdown) + รหัสนักเรียน (พิมพ์)
  * ไม่มี dropdown ชื่อ เพราะหน้านี้เปิดสาธารณะ จะกลายเป็นใครก็ดูรายชื่อเด็กทั้งห้องได้
  * เลือกห้องครั้งเดียวได้คะแนนทุกวิชาที่ครูเปิดไว้ เด็กไม่ต้องรู้ว่าตัวเองอยู่ภาคเรียนไหน
  * ผลลัพธ์อยู่ในหน้านี้เท่านั้น ไม่เก็บลงเครื่อง iPad ที่ใช้ร่วมกันคนต่อไปจะไม่เห็นของคนก่อน
@@ -46,6 +48,7 @@ export default function QuickScores() {
   const [result, setResult] = useState<Result | null>(null)
   const { busy, error, run, check } = useSubmit()
 
+  const roomNames = rooms.data?.map((r) => r.name) ?? []
   const room = rooms.data?.find((r) => r.name === roomName)
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -103,24 +106,18 @@ export default function QuickScores() {
       <form onSubmit={onSubmit} className="grid gap-4">
         <div className="grid gap-2">
           <Label htmlFor="room">ห้อง</Label>
-          <select
+          <RoomCombobox
             id="room"
+            rooms={roomNames}
             value={roomName}
-            onChange={(e) => {
-              setRoomName(e.target.value)
+            onChange={(next) => {
+              setRoomName(next)
               // เลื่อนไปช่องถัดไปให้เลย จะได้ไม่ต้องเล็งกดเองอีกทีบนมือถือ
-              if (e.target.value) requestAnimationFrame(() => document.getElementById('no')?.focus())
+              if (next) requestAnimationFrame(() => document.getElementById('no')?.focus())
             }}
-            className={selectClass}
-            disabled={rooms.isPending || rooms.data?.length === 0}
-          >
-            <option value="">{roomPlaceholder(rooms.isPending, rooms.data?.length ?? 0)}</option>
-            {rooms.data?.map((r) => (
-              <option key={r.name} value={r.name}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+            placeholder={roomPlaceholder(rooms.isPending, roomNames.length)}
+            disabled={rooms.isPending || roomNames.length === 0}
+          />
         </div>
 
         <div className="grid gap-2">
