@@ -50,8 +50,7 @@ frontend/src/pages/             1 ไฟล์ต่อ 1 หน้า
   - endpoint ของครูต้องเช็คว่า Term เป็นของ `TeacherId` ที่ล็อกอินอยู่ — ใช้ `db.TermsOf(user)` / `db.FindClassroom(user, id)` จาก `Common/TeacherScope.cs` ห้ามเรียก `db.Terms` ตรง ๆ
   - ครูมี 2 ยศ: **Owner** เห็นข้อมูลของครูทุกคน + จัดการรายชื่อครูได้ · **Teacher** เห็นเฉพาะเทอมของตัวเอง (`TeacherScope` จัดการให้แล้ว)
   - endpoint ใน `/api/staff` ต้องเช็คยศจาก **DB ซ้ำ** ไม่เชื่อ claim อย่างเดียว เพราะ cookie อยู่ได้ 30 วัน คนที่เพิ่งโดนลดยศจะยังถือ claim เดิม
-  - login endpoint ต้องมี `.RequireRateLimiting(AuthSetup.LoginLimit)` (10 ครั้ง/นาที/IP)
-  - `/api/public/*` ใช้ `AuthSetup.PublicLimit` (600 ครั้ง/นาที/IP กัน flood) **ห้ามใช้ LoginLimit** เพราะทั้งโรงเรียนออกเน็ต IP เดียวกัน เด็กทั้งห้องเปิดพร้อมกันจะโดนบล็อกทั้งที่กรอกถูก · การกันคนเดารหัสอยู่ที่ `Common/LookupLockout.cs` ซึ่ง **นับเฉพาะครั้งที่กรอกผิด** (ผิดครบ 10 ครั้ง/นาที/IP → 429 · กรอกถูกล้างยอดทิ้ง)
+  - endpoint ที่ให้กรอกรหัสนักเรียน (`/api/public/*` และ `/api/auth/claim`) ใช้ `AuthSetup.PublicLimit` (600 ครั้ง/นาที/IP กัน flood) **ห้ามจำกัดทุกคำขอแบบ 10 ครั้ง/นาที** เพราะทั้งโรงเรียนออกเน็ต IP เดียวกัน เด็กทั้งห้องใช้พร้อมกันจะโดนบล็อกทั้งที่กรอกถูก (เดิม claim ใช้ LoginLimit 10/นาที เอาออกแล้ว พ.ย. 2569) · การกันคนเดารหัสอยู่ที่ `Common/LookupLockout.cs` ซึ่ง **นับเฉพาะครั้งที่กรอกผิด** (ผิดครบ 10 ครั้ง/นาที → 429 · กรอกถูกล้างยอดทิ้ง) · ดูคะแนนด่วนนับต่อ IP · claim นับต่อบัญชี Google เพราะครูให้ทั้งห้อง 45 คนเชื่อมพร้อมกันในคาบผ่าน Wi‑Fi เดียวกัน นับต่อ IP เด็กพิมพ์ผิดรวมกันจะบล็อกทั้งห้อง
   - นักเรียนล็อกอินด้วย **Google เท่านั้น** แล้วผูกกับรหัสนักเรียนครั้งแรก (ไม่มีรหัสส่วนตัวจากครู) · ครู unlink ได้
   - **ดูคะแนนด่วนไม่ต้องล็อกอิน** (`/scores`): ห้อง dropdown + เลขที่ dropdown + รหัสนักเรียนพิมพ์ · **ห้ามมี dropdown ชื่อ** (หน้าสาธารณะจะรั่วรายชื่อเด็ก) · ผิดช่องไหนตอบข้อความเดียวกัน · ไม่สร้าง cookie · ครูปิดได้รายภาคเรียน
   - API ตอบ JSON เท่านั้น (ใช้ SameSite=Lax + JSON กัน CSRF แทน antiforgery)
@@ -86,7 +85,7 @@ frontend/src/pages/             1 ไฟล์ต่อ 1 หน้า
 - Smart App Control บล็อก `Api.dll` แบบ Debug บ่อยขึ้นเรื่อย ๆ (`0x800711C7`) จน `dotnet test` รัน 0 เทสต์และ API ไม่ขึ้น · **ทางที่ได้ผลชัวร์สุดคือใช้ Release**: `dotnet build -c Release -p:Deterministic=false` · `dotnet test -c Release` · รัน API ด้วย `ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://localhost:5080 dotnet bin/Release/net10.0/Api.dll` (จากโฟลเดอร์ `backend/src/Api`)
 - `dotnet build` ขึ้น `MSB3027 file is locked by .NET Host` = API ตัวเก่ายังรันอยู่ ปิดก่อนแล้ว build ใหม่
 - เทสต์ API ที่มีภาษาไทยห้ามใช้ curl บนเครื่องนี้ (console แปลงเป็น `?`) ใช้ `backend/tests/e2e/api_tests.py`
-- e2e รันซ้ำติดกันต้องเว้น ~65 วินาที เพราะ **endpoint ล็อกอิน** ยังจำกัด 10 ครั้ง/นาที/IP (เคสฝั่ง `/api/public/*` ไม่ติดแล้วหลังเปลี่ยนไปใช้ PublicLimit) · ถ้า e2e ตายกลางคัน ภาคเรียน "E2E ..." จะค้างใน DB ทำให้รอบถัดไปสร้างชื่อซ้ำไม่ได้ ต้อง `delete-all` ทิ้งก่อน
+- e2e รันซ้ำติดกันต้องเว้น ~65 วินาที เพราะ `rate_limit_check` ตั้งใจกรอกผิดจนโดน LookupLockout บล็อก 1 นาที · ถ้า e2e ตายกลางคัน ภาคเรียน "E2E ..." จะค้างใน DB ทำให้รอบถัดไปสร้างชื่อซ้ำไม่ได้ ต้อง `delete-all` ทิ้งก่อน
 - เครื่องนี้ไม่มี openpyxl · e2e สร้าง .xlsx เองด้วย `zipfile` (ฟังก์ชัน `xlsx()` ใน `api_tests.py`)
 - เทสต์ต้องเป็น **xUnit v3** (`<OutputType>Exe</OutputType>`) + `global.json` ตั้ง `test.runner = "Microsoft.Testing.Platform"` — **ห้ามย้อนกลับไป xunit v2 + Microsoft.NET.Test.Sdk** เพราะ Smart App Control ของ Windows บล็อก `testhost` ตอนโหลด dll ด้วย reflection (`FileLoadException 0x800711C7`) v3 คอมไพล์เป็น .exe รันตรงจึงผ่าน
 - ภาพคาปิบาร่าใน `frontend/public/capybara/` มาจาก Freepik license ฟรี **ต้องคงเครดิต** (`components/Credit.tsx`) ไว้ ถ้าเอาออกต้องอัปเป็น Premium ก่อน

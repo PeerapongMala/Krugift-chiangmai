@@ -799,11 +799,14 @@ def run():
 def rate_limit_check():
     """ไม่อยู่ใน snapshot เพราะผลขึ้นกับว่ายิงไปกี่ครั้งในนาทีนั้น"""
     anon = Client()
-    codes = [anon("POST", "/api/auth/claim", {"studentCode": "99999"})[0] for _ in range(14)]
+    # กรอกผิดซ้ำ ๆ ต้องโดน LookupLockout บล็อก (นับเฉพาะครั้งที่ผิด)
+    # claim ใช้กลไกเดียวกัน (นับต่อบัญชี Google) แต่ทดสอบตรงนี้ไม่ได้เพราะต้องผ่าน Google ก่อน · unit test อยู่ที่ LookupLockoutTests
+    codes = [anon("POST", "/api/public/scores", {"classroom": "ไม่มีห้องนี้", "no": 1, "studentCode": "99999"})[0]
+             for _ in range(14)]
     limited = codes.count(429)
-    print("\nrate limit: ยิง 14 ครั้ง โดนจำกัด %d ครั้ง (เริ่มที่ครั้งที่ %s)"
+    print("\nlockout: กรอกผิด 14 ครั้ง โดนบล็อก %d ครั้ง (เริ่มที่ครั้งที่ %s)"
           % (limited, codes.index(429) + 1 if 429 in codes else "-"))
-    print("ผล:", "PASS" if limited > 0 else "FAIL — rate limit ไม่ทำงาน")
+    print("ผล:", "PASS" if limited > 0 else "FAIL — lockout ไม่ทำงาน")
 
 
 def main():

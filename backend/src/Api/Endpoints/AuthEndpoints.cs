@@ -89,11 +89,21 @@ public static class AuthEndpoints
         // ผูกบัญชี Google กับนักเรียนครั้งแรก — ห้อง + เลขที่ + รหัสนักเรียน ต้องตรงครบ
         // รหัสอย่างเดียวไม่พอ: เพื่อนที่รู้รหัสจะผูกก่อนแล้วเห็นคะแนนได้ตลอด ส่วนเจ้าตัวผูกไม่ได้
         // พิมพ์รหัสผิดไปตรงกับคนอื่นก็ผูกไม่ได้ เพราะห้อง/เลขที่ไม่ตรง จึงไม่ต้องให้พิมพ์รหัสซ้ำ
-        g.MapPost("/claim", async (ClaimRequest req, HttpContext http, AppDbContext db) =>
+        // กันคนไล่เดาด้วย LookupLockout ที่นับเฉพาะครั้งที่กรอกผิด (ต่อบัญชี Google) ไม่ใช่ rate limit ทุกคำขอ
+        // เพราะทั้งโรงเรียนออกเน็ต IP เดียวกัน ครูให้ทั้งห้องเชื่อมพร้อมกัน คนที่ 11 จะโดนบล็อกทั้งที่กรอกถูก
+        g.MapPost("/claim", async (ClaimRequest req, HttpContext http, AppDbContext db, LookupLockout lockout) =>
         {
             var ext = await http.AuthenticateAsync(AuthSetup.External);
             if (!ext.Succeeded) return Results.Unauthorized();
             var sub = ext.Principal.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+            // นับต่อบัญชี Google ไม่ใช่ต่อ IP: ครูให้ทั้งห้อง 45 คนเชื่อมพร้อมกันในคาบผ่าน Wi‑Fi โรงเรียน
+            // ถ้านับต่อ IP เด็กพิมพ์ผิดรวมกันครบ 10 ครั้งจะบล็อกทั้งห้อง · ต่อบัญชี คนพิมพ์ผิดโดนบล็อกแค่ตัวเอง
+            // คนเดาต้องสมัคร Google ใหม่ทุก 10 ครั้ง และต้องตรงทั้งห้อง + เลขที่ + รหัส · prefix แยกจากยอดของหน้าดูคะแนนด่วน
+            var lockKey = "claim:" + sub;
+            var now = DateTime.UtcNow;
+            if (lockout.IsLocked(lockKey, now))
+                return Results.Problem("กรอกผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่", statusCode: StatusCodes.Status429TooManyRequests);
 
             if (Validate.StudentCode(req.StudentCode) is { } error) return Problems.Invalid(error);
             var code = req.StudentCode.Trim();
@@ -105,7 +115,13 @@ public static class AuthEndpoints
                 .Select(e => e.Student)
                 .FirstOrDefaultAsync();
             if (student is null)
+            {
+                lockout.RecordFailure(lockKey, now);
                 return Problems.Invalid("ข้อมูลไม่ตรงกับในระบบ กรุณาตรวจสอบห้อง เลขที่ และรหัสนักเรียนอีกครั้ง หรือติดต่อครู");
+            }
+
+            // กรอกถูกครบแล้วล้างยอดที่ผิดของบัญชีนี้ทิ้ง
+            lockout.Clear(lockKey);
 
             // ถึงตรงนี้ได้แปลว่ากรอกถูกครบ 3 อย่าง · ถ้ามีบัญชีอื่นผูกไว้ก่อน อาจมีคนใช้รหัสของเจ้าตัว
             if (student.GoogleSub is not null && student.GoogleSub != sub)
@@ -118,7 +134,7 @@ public static class AuthEndpoints
             await db.SaveChangesAsync();
             await SignIn(http, AuthSetup.Student, student.Id, $"{student.FirstName} {student.LastName}");
             return Results.Ok(new { role = AuthSetup.Student });
-        }).RequireRateLimiting(AuthSetup.LoginLimit);
+        }).RequireRateLimiting(AuthSetup.PublicLimit);
 
         g.MapPost("/logout", async (HttpContext http) =>
         {
