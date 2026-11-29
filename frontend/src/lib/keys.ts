@@ -31,8 +31,6 @@ export const qk = {
   myScores: ['my-scores'] as const,
   /** ห้องที่เปิดดูคะแนนด่วน · ว่าง = ครูปิดทุกภาคเรียน หน้า login ใช้ซ่อนปุ่มดูคะแนนด่วน */
   publicRooms: ['public', 'classrooms'] as const,
-  /** ห้องทุกภาคเรียนสำหรับหน้าเชื่อมบัญชีครั้งแรก · ไม่ขึ้นกับสวิตช์ดูคะแนนด่วน */
-  claimRooms: ['claim', 'classrooms'] as const,
 
   staff: ['staff'] as const,
 

@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
 
-/// Classroom = ชื่อห้อง (เช่น ม.1/1) เหมือนหน้าดูคะแนนด่วน · ต้องตรงครบทั้ง 3 อย่างถึงผูกได้
-public record ClaimRequest(string Classroom, int No, string StudentCode);
+/// ใช้รหัสนักเรียนอย่างเดียว (หน้าเว็บให้พิมพ์ซ้ำ 2 ช่องกันพิมพ์ผิด ตรวจฝั่งหน้าเว็บ)
+public record ClaimRequest(string StudentCode);
 
 public static class AuthEndpoints
 {
@@ -78,17 +78,9 @@ public static class AuthEndpoints
             return Results.Redirect("/claim"); // เก็บ External cookie ไว้ใช้ตอน claim
         });
 
-        // ห้อง + เลขที่ สำหรับหน้าเชื่อมบัญชี · ทุกภาคเรียน ไม่ขึ้นกับสวิตช์ดูคะแนนด่วน
-        // ครูปิดดูคะแนนด่วนแล้ว เด็กก็ยังต้องเชื่อมบัญชีได้ · เปิดให้เฉพาะคนที่ผ่าน Google มาแล้ว
-        g.MapGet("/claim/classrooms", async (HttpContext http, AppDbContext db) =>
-        {
-            var ext = await http.AuthenticateAsync(AuthSetup.External);
-            return ext.Succeeded ? Results.Ok(await RoomOptions.ListAsync(db.Classrooms)) : Results.Unauthorized();
-        });
-
-        // ผูกบัญชี Google กับนักเรียนครั้งแรก — ห้อง + เลขที่ + รหัสนักเรียน ต้องตรงครบ
-        // รหัสอย่างเดียวไม่พอ: เพื่อนที่รู้รหัสจะผูกก่อนแล้วเห็นคะแนนได้ตลอด ส่วนเจ้าตัวผูกไม่ได้
-        // พิมพ์รหัสผิดไปตรงกับคนอื่นก็ผูกไม่ได้ เพราะห้อง/เลขที่ไม่ตรง จึงไม่ต้องให้พิมพ์รหัสซ้ำ
+        // ผูกบัญชี Google กับนักเรียนครั้งแรก — รหัสนักเรียนอย่างเดียว
+        // เดิมต้องตรงห้อง + เลขที่ด้วย เอาออก (พ.ย. 2569): เลขที่เปลี่ยนได้กลางปี เด็กจะเชื่อมไม่ได้ทั้งที่รหัสถูก
+        // ข้อเสียที่ยอมรับ: เพื่อนที่รู้รหัสผูกก่อนได้ → เจ้าตัวจะเจอข้อความ "ถูกเชื่อมกับบัญชีอื่นแล้ว" และครูกดยกเลิกการเชื่อมให้ได้
         // กันคนไล่เดาด้วย LookupLockout ที่นับเฉพาะครั้งที่กรอกผิด (ต่อบัญชี Google) ไม่ใช่ rate limit ทุกคำขอ
         // เพราะทั้งโรงเรียนออกเน็ต IP เดียวกัน ครูให้ทั้งห้องเชื่อมพร้อมกัน คนที่ 11 จะโดนบล็อกทั้งที่กรอกถูก
         g.MapPost("/claim", async (ClaimRequest req, HttpContext http, AppDbContext db, LookupLockout lockout) =>
@@ -99,7 +91,7 @@ public static class AuthEndpoints
 
             // นับต่อบัญชี Google ไม่ใช่ต่อ IP: ครูให้ทั้งห้อง 45 คนเชื่อมพร้อมกันในคาบผ่าน Wi‑Fi โรงเรียน
             // ถ้านับต่อ IP เด็กพิมพ์ผิดรวมกันครบ 10 ครั้งจะบล็อกทั้งห้อง · ต่อบัญชี คนพิมพ์ผิดโดนบล็อกแค่ตัวเอง
-            // คนเดาต้องสมัคร Google ใหม่ทุก 10 ครั้ง และต้องตรงทั้งห้อง + เลขที่ + รหัส · prefix แยกจากยอดของหน้าดูคะแนนด่วน
+            // คนเดาต้องสมัคร Google ใหม่ทุก 10 ครั้ง · prefix แยกจากยอดของหน้าดูคะแนนด่วน
             var lockKey = "claim:" + sub;
             var now = DateTime.UtcNow;
             if (lockout.IsLocked(lockKey, now))
@@ -107,23 +99,18 @@ public static class AuthEndpoints
 
             if (Validate.StudentCode(req.StudentCode) is { } error) return Problems.Invalid(error);
             var code = req.StudentCode.Trim();
-            var room = req.Classroom?.Trim() ?? "";
 
-            // ผิดตรงไหนก็ตอบข้อความเดียวกัน ไม่บอกว่าผิดช่องไหน กันคนไล่เดาทีละช่อง
-            var student = room.Length == 0 ? null : await db.Enrollments
-                .Where(e => e.Classroom.Name == room && e.No == req.No && e.Student.StudentCode == code)
-                .Select(e => e.Student)
-                .FirstOrDefaultAsync();
+            var student = await db.Students.FirstOrDefaultAsync(s => s.StudentCode == code);
             if (student is null)
             {
                 lockout.RecordFailure(lockKey, now);
-                return Problems.Invalid("ข้อมูลไม่ตรงกับในระบบ กรุณาตรวจสอบห้อง เลขที่ และรหัสนักเรียนอีกครั้ง");
+                return Problems.Invalid("ไม่พบรหัสนักเรียนนี้ในระบบ กรุณาตรวจสอบอีกครั้ง");
             }
 
-            // กรอกถูกครบแล้วล้างยอดที่ผิดของบัญชีนี้ทิ้ง
+            // กรอกถูกแล้วล้างยอดที่ผิดของบัญชีนี้ทิ้ง
             lockout.Clear(lockKey);
 
-            // ถึงตรงนี้ได้แปลว่ากรอกถูกครบ 3 อย่าง · ถ้ามีบัญชีอื่นผูกไว้ก่อน อาจมีคนใช้รหัสของเจ้าตัว
+            // ถ้ามีบัญชีอื่นผูกไว้ก่อน อาจมีคนใช้รหัสของเจ้าตัว
             if (student.GoogleSub is not null && student.GoogleSub != sub)
                 return Problems.Conflict("ข้อมูลนี้ถูกเชื่อมกับบัญชีอื่นแล้ว หากไม่ได้ดำเนินการเอง กรุณาติดต่อผู้ดูแลระบบ");
 
