@@ -117,7 +117,7 @@ public static class AuthEndpoints
             if (student is null)
             {
                 lockout.RecordFailure(lockKey, now);
-                return Problems.Invalid("ข้อมูลไม่ตรงกับในระบบ กรุณาตรวจสอบห้อง เลขที่ และรหัสนักเรียนอีกครั้ง หรือติดต่อครู");
+                return Problems.Invalid("ข้อมูลไม่ตรงกับในระบบ กรุณาตรวจสอบห้อง เลขที่ และรหัสนักเรียนอีกครั้ง");
             }
 
             // กรอกถูกครบแล้วล้างยอดที่ผิดของบัญชีนี้ทิ้ง
@@ -125,10 +125,10 @@ public static class AuthEndpoints
 
             // ถึงตรงนี้ได้แปลว่ากรอกถูกครบ 3 อย่าง · ถ้ามีบัญชีอื่นผูกไว้ก่อน อาจมีคนใช้รหัสของเจ้าตัว
             if (student.GoogleSub is not null && student.GoogleSub != sub)
-                return Problems.Conflict("ข้อมูลนี้เชื่อมกับบัญชี Google อื่นไปแล้ว ถ้าคุณไม่ได้เป็นคนเชื่อม กรุณาแจ้งครูทันที");
+                return Problems.Conflict("ข้อมูลนี้ถูกเชื่อมกับบัญชีอื่นแล้ว หากไม่ได้ดำเนินการเอง กรุณาติดต่อผู้ดูแลระบบ");
 
             if (await db.Students.AnyAsync(s => s.GoogleSub == sub && s.Id != student.Id))
-                return Problems.Conflict("บัญชี Google นี้เชื่อมกับนักเรียนคนอื่นไปแล้ว");
+                return Problems.Conflict("บัญชี Google นี้ถูกเชื่อมกับข้อมูลนักเรียนอื่นแล้ว");
 
             student.GoogleSub = sub;
             await db.SaveChangesAsync();

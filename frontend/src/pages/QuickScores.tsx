@@ -93,7 +93,7 @@ export default function QuickScores() {
   // ครูปิดดูคะแนนด่วนทุกภาคเรียน · ไม่โชว์ฟอร์มว่าง ๆ ให้เด็กงง พาไปเข้าสู่ระบบแทน
   if (rooms.data?.length === 0) {
     return (
-      <AuthCard title="ดูคะแนนด่วน" description="ตอนนี้ครูปิดหน้านี้ไว้ ดูคะแนนได้โดยเข้าสู่ระบบด้วย Google">
+      <AuthCard title="ดูคะแนนด่วน" description="หน้านี้ปิดใช้งานอยู่ กรุณาเข้าสู่ระบบเพื่อดูคะแนน">
         <a href="/api/auth/google" className={buttonVariants()}>
           เข้าสู่ระบบด้วย Google
         </a>

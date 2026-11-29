@@ -50,7 +50,7 @@ export default function Claim() {
   return (
     <AuthCard
       title="ยืนยันตัวตนครั้งแรก"
-      description={<>บัญชี <b>{me.name}</b> กรอกห้อง เลขที่ และรหัสนักเรียนของตัวเองเพื่อเชื่อมบัญชี</>}
+      description={<>เชื่อมบัญชี <b>{me.name}</b> กับข้อมูลนักเรียน โดยกรอกห้อง เลขที่ และรหัสนักเรียน</>}
     >
       <form onSubmit={onSubmit} className="grid gap-4">
         <RoomNoFields
@@ -61,17 +61,17 @@ export default function Claim() {
           no={no}
           onNoChange={setNo}
           nextId="studentCode"
-          emptyRoomsText="ครูยังไม่ได้เพิ่มห้อง"
+          emptyRoomsText="ยังไม่มีข้อมูลห้องเรียน"
         />
         <Field label="รหัสนักเรียน" name="studentCode" inputMode="numeric" autoComplete="off" required />
 
-        {/* อยู่ก่อนปุ่ม เด็กอ่านก่อนกด · เชื่อมแล้วแก้เองไม่ได้ ต้องให้ครูยกเลิก */}
+        {/* อยู่ก่อนปุ่ม อ่านก่อนกด · เชื่อมแล้วแก้เองไม่ได้ ผู้ดูแล (ครู) ต้องยกเลิกให้ · ข้อความกลาง ๆ แบบแอปทั่วไป ไม่พูดกับเด็กหรือแทนครู */}
         <div className="grid gap-1 rounded-lg bg-muted px-3 py-2 text-sm">
           <p className="font-medium">หมายเหตุ</p>
           <ul className="grid list-disc gap-1 pl-5 text-muted-foreground">
-            <li>เชื่อมได้ครั้งเดียว บัญชี Google นี้จะใช้ดูคะแนนของคุณไปตลอด</li>
-            <li>กรอกข้อมูลของตัวเองเท่านั้น ห้ามใช้ของเพื่อน</li>
-            <li>ถ้าขึ้นว่าเชื่อมกับบัญชีอื่นไปแล้ว แปลว่าอาจมีคนใช้ข้อมูลของคุณ ให้แจ้งครูทันที</li>
+            <li>เชื่อมบัญชีได้เพียงครั้งเดียว ครั้งถัดไปเข้าสู่ระบบด้วยบัญชีนี้ได้ทันที</li>
+            <li>กรอกเฉพาะข้อมูลของตนเอง</li>
+            <li>หากระบบแจ้งว่าข้อมูลถูกเชื่อมกับบัญชีอื่นแล้ว กรุณาติดต่อผู้ดูแลระบบ</li>
           </ul>
         </div>
 
