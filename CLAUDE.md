@@ -94,7 +94,7 @@ frontend/src/pages/             1 ไฟล์ต่อ 1 หน้า
 ## สถานะ (อัปเดตทุกครั้งที่จบ milestone)
 - [x] M1 Scaffold
 - [x] M2 DB schema + migration (รันบน Neon แล้ว)
-- [x] M3 Auth: Google OAuth + claim ด้วยรหัสนักเรียน + ครู 2 ยศ (Owner/Teacher) · ทดสอบ runtime แล้ว
+- [x] M3 Auth: Google OAuth + claim ด้วยห้อง + เลขที่ + รหัสนักเรียน (ต้องตรงครบ 3 อย่าง) + ครู 2 ยศ (Owner/Teacher) · ทดสอบ runtime แล้ว
 - [x] M4 หน้าครู: ภาคเรียน/ห้อง/นักเรียน/รายการ + ตารางคะแนน + audit + optimistic concurrency · เมนู responsive · ดูคะแนนด่วนไม่ต้องล็อกอิน
 - [x] M5 นำเข้าไฟล์ครูจริง (8 ชีท ชีทละห้อง) preview + all-or-nothing ที่ `/teacher/terms/:termId/import` · การนำเข้าแบบ template ระดับห้องถูกถอดออกแล้ว (2026-09-20)
 - [x] M6 หน้านักเรียน: คะแนนของฉัน (`/api/me/scores` ดึง studentId จาก cookie เท่านั้น)

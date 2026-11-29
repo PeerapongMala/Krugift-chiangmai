@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
 
-public record ClaimRequest(string StudentCode);
+/// Classroom = ชื่อห้อง (เช่น ม.1/1) เหมือนหน้าดูคะแนนด่วน · ต้องตรงครบทั้ง 3 อย่างถึงผูกได้
+public record ClaimRequest(string Classroom, int No, string StudentCode);
 
 public static class AuthEndpoints
 {
@@ -77,8 +78,17 @@ public static class AuthEndpoints
             return Results.Redirect("/claim"); // เก็บ External cookie ไว้ใช้ตอน claim
         });
 
-        // ผูกบัญชี Google กับนักเรียนครั้งแรก — กรอกแค่รหัสนักเรียน
-        // ตัวยืนยันตัวตนจริงคือบัญชี Google ของเจ้าตัว รหัสนักเรียนเป็นแค่ตัวชี้ว่าเป็นใครในระบบ
+        // ห้อง + เลขที่ สำหรับหน้าเชื่อมบัญชี · ทุกภาคเรียน ไม่ขึ้นกับสวิตช์ดูคะแนนด่วน
+        // ครูปิดดูคะแนนด่วนแล้ว เด็กก็ยังต้องเชื่อมบัญชีได้ · เปิดให้เฉพาะคนที่ผ่าน Google มาแล้ว
+        g.MapGet("/claim/classrooms", async (HttpContext http, AppDbContext db) =>
+        {
+            var ext = await http.AuthenticateAsync(AuthSetup.External);
+            return ext.Succeeded ? Results.Ok(await RoomOptions.ListAsync(db.Classrooms)) : Results.Unauthorized();
+        });
+
+        // ผูกบัญชี Google กับนักเรียนครั้งแรก — ห้อง + เลขที่ + รหัสนักเรียน ต้องตรงครบ
+        // รหัสอย่างเดียวไม่พอ: เพื่อนที่รู้รหัสจะผูกก่อนแล้วเห็นคะแนนได้ตลอด ส่วนเจ้าตัวผูกไม่ได้
+        // พิมพ์รหัสผิดไปตรงกับคนอื่นก็ผูกไม่ได้ เพราะห้อง/เลขที่ไม่ตรง จึงไม่ต้องให้พิมพ์รหัสซ้ำ
         g.MapPost("/claim", async (ClaimRequest req, HttpContext http, AppDbContext db) =>
         {
             var ext = await http.AuthenticateAsync(AuthSetup.External);
@@ -87,13 +97,19 @@ public static class AuthEndpoints
 
             if (Validate.StudentCode(req.StudentCode) is { } error) return Problems.Invalid(error);
             var code = req.StudentCode.Trim();
+            var room = req.Classroom?.Trim() ?? "";
 
-            var student = await db.Students.FirstOrDefaultAsync(s => s.StudentCode == code);
+            // ผิดตรงไหนก็ตอบข้อความเดียวกัน ไม่บอกว่าผิดช่องไหน กันคนไล่เดาทีละช่อง
+            var student = room.Length == 0 ? null : await db.Enrollments
+                .Where(e => e.Classroom.Name == room && e.No == req.No && e.Student.StudentCode == code)
+                .Select(e => e.Student)
+                .FirstOrDefaultAsync();
             if (student is null)
-                return Problems.Invalid("ไม่พบรหัสนักเรียนนี้ในระบบ กรุณาตรวจสอบตัวเลขอีกครั้ง หรือติดต่อครู");
+                return Problems.Invalid("ข้อมูลไม่ตรงกับในระบบ กรุณาตรวจสอบห้อง เลขที่ และรหัสนักเรียนอีกครั้ง หรือติดต่อครู");
 
+            // ถึงตรงนี้ได้แปลว่ากรอกถูกครบ 3 อย่าง · ถ้ามีบัญชีอื่นผูกไว้ก่อน อาจมีคนใช้รหัสของเจ้าตัว
             if (student.GoogleSub is not null && student.GoogleSub != sub)
-                return Problems.Conflict("รหัสนักเรียนนี้เชื่อมกับบัญชี Google อื่นไปแล้ว กรุณาให้ครูยกเลิกการเชื่อมก่อน");
+                return Problems.Conflict("ข้อมูลนี้เชื่อมกับบัญชี Google อื่นไปแล้ว ถ้าคุณไม่ได้เป็นคนเชื่อม กรุณาแจ้งครูทันที");
 
             if (await db.Students.AnyAsync(s => s.GoogleSub == sub && s.Id != student.Id))
                 return Problems.Conflict("บัญชี Google นี้เชื่อมกับนักเรียนคนอื่นไปแล้ว");

@@ -1,13 +1,19 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { AuthCard } from '@/components/AuthCard'
+import type { RoomOption } from '@/components/RoomNoFields'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { buttonVariants } from '@/components/ui/button'
+import { api } from '@/lib/api'
 import { homeOf, useMe } from '@/lib/auth'
-import { routes } from '@/lib/keys'
+import { qk, routes } from '@/lib/keys'
 
 export default function Login() {
   const { data: me } = useMe()
   const [params] = useSearchParams()
+  // ใช้ key เดียวกับหน้าดูคะแนนด่วน กดเข้าไปแล้วไม่ต้องโหลดซ้ำ
+  const publicRooms = useQuery({ queryKey: qk.publicRooms, queryFn: () => api<RoomOption[]>('/public/classrooms') })
+  const isQuickScoresOpen = (publicRooms.data?.length ?? 0) > 0
 
   if (me) return <Navigate to={homeOf(me.role)} replace />
 
@@ -27,10 +33,13 @@ export default function Login() {
         เข้าสู่ระบบด้วย Google
       </a>
 
-      {/* ทางด่วนที่ครูขอ: ดูคะแนนได้โดยไม่ต้องล็อกอิน · สอบถามคะแนนยังต้องล็อกอิน */}
-      <Link to={routes.quickScores} className={buttonVariants()}>
-        ดูคะแนนด่วน (ไม่ต้องเข้าสู่ระบบ)
-      </Link>
+      {/* ทางด่วนที่ครูขอ: ดูคะแนนได้โดยไม่ต้องล็อกอิน · สอบถามคะแนนยังต้องล็อกอิน
+          ครูปิดทุกภาคเรียน (สวิตช์ดูคะแนนด่วนในหน้าภาคเรียน) ปุ่มนี้หายไปเอง */}
+      {isQuickScoresOpen && (
+        <Link to={routes.quickScores} className={buttonVariants()}>
+          ดูคะแนนด่วน (ไม่ต้องเข้าสู่ระบบ)
+        </Link>
+      )}
 
       <Link to={routes.privacy} className="text-center text-xs text-muted-foreground underline underline-offset-2">
         นโยบายความเป็นส่วนตัว

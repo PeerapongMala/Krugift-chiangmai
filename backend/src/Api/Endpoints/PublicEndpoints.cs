@@ -28,21 +28,10 @@ public static class PublicEndpoints
     {
         var g = app.MapGroup("/api/public");
 
-        // ห้องสำหรับ dropdown พร้อมเลขที่ที่มีจริง · ไม่ส่งชื่อนักเรียนออกไปเด็ดขาด
-        // รวมห้องชื่อเดียวกันของทุกภาคเรียนที่เปิดอยู่เป็นตัวเลือกเดียว เด็กคนเดียวกันอยู่ ม.1/6 ทั้งสองวิชา
-        // ไม่ต้องให้เด็กรู้ว่าตัวเองอยู่ "ภาคเรียน" ไหน · ผลลัพธ์แยกให้เป็นรายวิชาเอง
+        // ห้องของภาคเรียนที่เปิดดูคะแนนด่วนอยู่ · ว่าง = ครูปิดทุกภาคเรียน หน้าเว็บจะซ่อนทางเข้าดูคะแนนด่วนเอง
         g.MapGet("/classrooms", async (AppDbContext db) =>
-        {
-            var rooms = await db.Classrooms
-                .Where(c => c.Term.PublicScores)
-                .Select(c => new { c.Name, Nos = c.Enrollments.Select(e => e.No).ToList() })
-                .ToListAsync();
-
-            return Results.Ok(rooms
-                .GroupBy(r => r.Name)
-                .OrderBy(g => g.Key, StringComparer.Ordinal)
-                .Select(g => new { Name = g.Key, Nos = g.SelectMany(r => r.Nos).Distinct().Order().ToList() }));
-        }).RequireRateLimiting(AuthSetup.PublicLimit);
+            Results.Ok(await RoomOptions.ListAsync(db.Classrooms.Where(c => c.Term.PublicScores))))
+            .RequireRateLimiting(AuthSetup.PublicLimit);
 
         g.MapPost("/scores", async (QuickScoreRequest req, AppDbContext db, LookupLockout lockout, HttpContext http) =>
         {
