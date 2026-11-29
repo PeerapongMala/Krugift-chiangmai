@@ -125,6 +125,9 @@ def run():
     status, term = owner("POST", "/api/terms", {"name": "E2E ภาคเรียนทดสอบ"})
     record(g, "สร้างภาคเรียน", status)
     term_id = term["id"]
+    # ภาคเรียนใหม่ปิดดูคะแนนด่วนไว้ก่อน ครูต้องเปิดเอง · ชุดทดสอบ PUBLIC ข้างล่างต้องใช้ จึงเปิดไว้ตรงนี้
+    value(g, "  ภาคเรียนใหม่ปิดดูคะแนนด่วน", term.get("publicScores"))
+    record(g, "เปิดดูคะแนนด่วน", *owner("PATCH", "/api/terms/%d/public-scores" % term_id, {"enabled": True}))
     record(g, "ชื่อซ้ำ (มีช่องว่างหน้าหลัง)", *owner("POST", "/api/terms", {"name": "  E2E ภาคเรียนทดสอบ  "}))
     record(g, "ชื่อว่าง", *owner("POST", "/api/terms", {"name": ""}))
     record(g, "ชื่อเว้นวรรคล้วน", *owner("POST", "/api/terms", {"name": "    "}))
