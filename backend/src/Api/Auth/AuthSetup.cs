@@ -18,6 +18,9 @@ public static class AuthSetup
     /// claim บอกว่าครูคนนี้เป็นเจ้าของระบบ เก็บใน cookie จะได้ไม่ต้อง query DB ทุก request
     /// หมายเหตุ: claim ค้างได้ถึง 30 วัน endpoint ที่อันตรายจึงต้องเช็คยศจาก DB ซ้ำอีกชั้น
     public const string OwnerClaim = "krugift:owner";
+    /// นักเรียนใช้ iPad/คอมของโรงเรียนร่วมกัน · ไม่ได้ใช้งาน 30 นาทีหลุดเอง (ใช้อยู่ต่ออายุให้อัตโนมัติ)
+    /// ต่ออายุเมื่อผ่านไปเกินครึ่ง จึงหลุดจริงหลังไม่ได้ใช้ราว 15–30 นาที
+    public static readonly TimeSpan StudentSession = TimeSpan.FromMinutes(30);
 
     public static void AddAppAuth(this WebApplicationBuilder builder)
     {
@@ -31,8 +34,32 @@ public static class AuthSetup
                 // ponytail: ไม่ใช้ antiforgery token เพราะ API รับแค่ JSON ซึ่งฟอร์มข้ามเว็บส่งมาไม่ได้โดยไม่ผ่าน CORS
                 o.Cookie.SameSite = SameSiteMode.Lax;
                 o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                // ครู 30 วัน · นักเรียนสั้นกว่า (StudentSession)
                 o.ExpireTimeSpan = TimeSpan.FromDays(30);
                 o.SlidingExpiration = true;
+                // handler ตั้ง IssuedUtc/ExpiresUtc ก่อนเรียก event นี้ · ตอนต่ออายุใช้ช่วงเดิม (Expires - Issued) จึงคง 30 นาทีไปตลอด
+                o.Events.OnSigningIn = c =>
+                {
+                    if (c.Principal?.IsInRole(Student) == true)
+                        c.Properties.ExpiresUtc = c.Properties.IssuedUtc + StudentSession;
+                    return Task.CompletedTask;
+                };
+                // cookie นักเรียนที่ออกก่อนเปลี่ยนเป็น 30 นาที (อายุ 30 วัน) ต่ออายุแบบ 30 วันไปเรื่อย ๆ · ตัดทิ้งให้ล็อกอินใหม่ครั้งเดียว
+                o.Events.OnValidatePrincipal = async c =>
+                {
+                    if (c.Principal?.IsInRole(Student) == true && c.Properties.ExpiresUtc - c.Properties.IssuedUtc > StudentSession)
+                    {
+                        c.RejectPrincipal();
+                        await c.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    }
+                };
+                // หน้าเว็บเช็กข้อความใหม่ทุก 60 วินาทีขณะเปิดหน้าจอ ไม่นับเป็นการใช้งาน
+                // ไม่งั้นเปิด iPad ค้างไว้ session ไม่หมดเลย คนถัดไปหยิบมาเห็นคะแนนคนก่อน
+                o.Events.OnCheckSlidingExpiration = c =>
+                {
+                    if (c.Request.Path.StartsWithSegments("/api/appeals/unread-count")) c.ShouldRenew = false;
+                    return Task.CompletedTask;
+                };
                 o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
                 o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
             })
