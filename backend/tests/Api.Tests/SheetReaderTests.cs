@@ -148,6 +148,8 @@ public class SheetReaderTests
         Assert.Equal("งาน/การบ้าน (7.5)", sheet.Cell(1, 6).GetString());
         Assert.Equal(17.5, sheet.Cell(2, 5).GetDouble());
         Assert.Equal(7, sheet.Cell(3, 6).GetDouble());
+        // ขาดสอบเขียนเป็นคำ แยกจากช่องที่ยังไม่กรอก
+        Assert.Equal("ขาดสอบ", sheet.Cell(2, 6).GetString());
     }
 
     [Fact]
@@ -155,7 +157,7 @@ public class SheetReaderTests
     {
         ExistingItem[] items = [new(1, "สอบกลางภาค", 20m)];
         using var workbook = new XLWorkbook(
-            new MemoryStream(ImportTemplates.Classroom(items, [], new Dictionary<(int, int), decimal?>())));
+            new MemoryStream(ImportTemplates.Classroom(items, [], new Dictionary<(int, int), (decimal?, bool)>())));
 
         Assert.Equal("สอบกลางภาค (20)", workbook.Worksheet("คะแนน").Cell(1, 5).GetString());
     }
@@ -164,7 +166,7 @@ public class SheetReaderTests
     static XLWorkbook Exported()
     {
         ExistingItem[] items = [new(1, "สอบกลางภาค", 20m), new(2, "งาน/การบ้าน", 7.5m)];
-        var scores = new Dictionary<(int, int), decimal?> { [(1, 10)] = 17.5m, [(2, 11)] = 7m };
+        var scores = new Dictionary<(int, int), (decimal?, bool)> { [(1, 10)] = (17.5m, false), [(2, 11)] = (7m, false), [(2, 10)] = (null, true) };
         return new XLWorkbook(new MemoryStream(ImportTemplates.Classroom(items, Students(), scores)));
     }
 }

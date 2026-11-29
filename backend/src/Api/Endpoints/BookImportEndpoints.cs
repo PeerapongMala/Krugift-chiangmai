@@ -32,11 +32,15 @@ public static class BookImportEndpoints
             if (problem is not null) return problem;
 
             var parsed = ParseAll(book!, sheets: null, RoundRequested(request));
+            var existing = await LoadExisting(db, termId, parsed.Plans);
+            var review = AbsentReview(parsed.Plans, existing);
             return Results.Ok(new
             {
                 parsed.Sheets,
                 parsed.ErrorCount,
                 Errors = parsed.Errors.Take(Limits.ImportMaxErrors),
+                Absent = review.Candidates,
+                Returns = review.Returns,
             });
         }).WithMetadata(UploadLimit);
 
@@ -59,9 +63,11 @@ public static class BookImportEndpoints
             if (parsed.ErrorCount > 0)
                 return Problems.Invalid($"ไฟล์ยังมีจุดที่ต้องแก้ {parsed.ErrorCount} จุด ไม่ได้บันทึกอะไรเลย กรุณากดตรวจไฟล์อีกครั้ง");
 
+            if (RealZeros(request) is not { } realZeros) return Problems.Invalid("ข้อมูลขาดสอบไม่ถูกต้อง กรุณากดตรวจไฟล์อีกครั้ง");
+
             try
             {
-                await Commit(db, user, termId, parsed.Plans);
+                await Commit(db, user, termId, parsed.Plans, realZeros, RoundRequested(request));
             }
             catch (DbUpdateException)
             {
@@ -80,6 +86,95 @@ public static class BookImportEndpoints
     /// ครูติ๊ก "ปัดคะแนนเป็นจำนวนเต็ม" บนหน้านำเข้า · ส่งมากับ multipart เหมือนช่องอื่น
     static bool RoundRequested(HttpRequest request) =>
         request.Form["round"].ToString().Equals("true", StringComparison.OrdinalIgnoreCase);
+
+    // ---------- ขาดสอบ ----------
+    // กฎ (ครูตกลงแล้ว): สอบที่มีคะแนนจริง ถ้าคะแนนจริงเป็น 0 = ขาดสอบ · มากกว่า 0 = ได้ตามนั้น · ว่าง = ยังไม่มีคะแนน
+    // ไฟล์ครูเป็นต้นทาง แต่สิ่งที่ครูตัดสินในเว็บต้องไม่ถูกไฟล์รอบถัดไปทับ:
+    //   ไฟล์ยังเป็น 0 + เคยตัดสินแล้ว (ขาดสอบ หรือ "ได้ 0 จริง") → คงไว้ ไม่ถามซ้ำ
+    //   ไฟล์มีคะแนนแล้ว (สอบย้อนหลัง) → ใช้คะแนนใหม่ ยกเลิกขาดสอบ และแจ้งในหน้าตรวจไฟล์
+
+    /// key ของช่องคะแนนในไฟล์ · ใช้ส่งไปกลับระหว่างหน้าตรวจไฟล์กับตอนบันทึก (ครูเอาติ๊กออก = ได้ 0 จริง)
+    static string CellKey(string classroom, string code, string item) => $"{classroom}\n{code}\n{item}";
+
+    /// ช่องที่จะตีเป็นขาดสอบ · ติ๊กไว้ให้ ครูเอาออกได้
+    record AbsentCandidate(string Key, string Classroom, int No, string Student, string Item);
+
+    /// ช่องที่เคยขาดสอบแต่ไฟล์รอบนี้มีคะแนนแล้ว
+    record AbsentReturn(string Classroom, int No, string Student, string Item, decimal? Value, decimal? RawValue);
+
+    /// ไม่มี realZeros = ไม่มีช่องที่ครูเอาติ๊กออก · ส่งมาผิดรูปแบบ = null
+    static HashSet<string>? RealZeros(HttpRequest request)
+    {
+        var json = request.Form["realZeros"].ToString();
+        if (json.Length == 0) return [];
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<string>>(json)?.ToHashSet() ?? [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// สถานะคะแนนเดิมในระบบของทุกช่องที่ไฟล์มี · key = CellKey · ห้อง/รายการ/นักเรียนที่ยังไม่มีก็ไม่มีในนี้
+    static async Task<Dictionary<string, ScoreState>> LoadExisting(AppDbContext db, int termId, List<BookSheetPlan> plans)
+    {
+        var rooms = plans.Select(p => p.ClassroomName).Distinct().ToList();
+        var codes = plans.SelectMany(p => p.Students.Select(s => s.Code)).Distinct().ToList();
+
+        var rows = await db.Scores
+            .Where(s => s.Item.Classroom.TermId == termId && rooms.Contains(s.Item.Classroom.Name)
+                        && codes.Contains(s.Student.StudentCode))
+            .Select(s => new
+            {
+                Room = s.Item.Classroom.Name,
+                Code = s.Student.StudentCode,
+                s.Item.SourceKey,
+                s.Item.Name,
+                s.Value,
+                s.RawValue,
+                s.Absent,
+            })
+            .ToListAsync();
+
+        var result = new Dictionary<string, ScoreState>();
+        foreach (var r in rows)
+        {
+            // จับคู่รายการแบบเดียวกับ UpsertItems: หัวตารางในไฟล์ก่อน ถ้ายังไม่มี SourceKey ใช้ชื่อ
+            var key = CellKey(r.Room, r.Code, r.SourceKey.Length > 0 ? r.SourceKey : r.Name);
+            result.TryAdd(key, new ScoreState(r.Value, r.RawValue, r.Absent));
+        }
+        return result;
+    }
+
+    static (List<AbsentCandidate> Candidates, List<AbsentReturn> Returns) AbsentReview(
+        List<BookSheetPlan> plans, Dictionary<string, ScoreState> existing)
+    {
+        var candidates = new List<AbsentCandidate>();
+        var returns = new List<AbsentReturn>();
+
+        foreach (var plan in plans)
+        foreach (var row in plan.Scores)
+        {
+            var item = plan.Items[row.ItemIndex];
+            var student = plan.Students[row.Row];
+            var key = CellKey(plan.ClassroomName, student.Code, item.Name);
+            var old = existing.TryGetValue(key, out var found) ? found : (ScoreState?)null;
+            var name = $"{student.FirstName} {student.LastName}";
+
+            if (item.HasRaw && row.RawValue == 0)
+            {
+                if (AbsentRule.Decide(item, row, old, realZero: false) is { Absent: true })
+                    candidates.Add(new AbsentCandidate(key, plan.ClassroomName, student.No, name, item.Name));
+            }
+            else if (old is { Absent: true })
+            {
+                returns.Add(new AbsentReturn(plan.ClassroomName, student.No, name, item.Name, row.Value, row.RawValue));
+            }
+        }
+        return (candidates, returns);
+    }
 
     static ParsedBook ParseAll(IReadOnlyList<BookSheet> book, IReadOnlyList<string>? sheets, bool roundScores)
     {
@@ -144,11 +239,14 @@ public static class BookImportEndpoints
     }
 
     /// เขียนทุกชีทใน transaction เดียว · ห้อง/นักเรียน/รายการที่มีอยู่แล้วใช้ของเดิม ไม่สร้างซ้ำ
-    static async Task Commit(AppDbContext db, ClaimsPrincipal user, int termId, List<BookSheetPlan> plans)
+    static async Task Commit(AppDbContext db, ClaimsPrincipal user, int termId, List<BookSheetPlan> plans,
+        HashSet<string> realZeros, bool rounded)
     {
         await using var transaction = await db.Database.BeginTransactionAsync();
         var teacherId = user.UserId();
         var now = DateTime.UtcNow;
+        // อ่านสถานะเดิมก่อนเขียนอะไร การตัดสินขาดสอบจะได้ตรงกับที่หน้าตรวจไฟล์โชว์
+        var existing = await LoadExisting(db, termId, plans);
 
         foreach (var plan in plans)
         {
@@ -161,8 +259,8 @@ public static class BookImportEndpoints
             }
 
             var students = await UpsertStudents(db, classroom.Id, plan);
-            var items = await UpsertItems(db, classroom.Id, plan);
-            await UpsertScores(db, plan, students, items, teacherId, now);
+            var items = await UpsertItems(db, classroom.Id, plan, rounded);
+            await UpsertScores(db, plan, students, items, existing, realZeros, teacherId, now);
         }
 
         await db.SaveChangesAsync();
@@ -202,14 +300,15 @@ public static class BookImportEndpoints
         return plan.Students.ToDictionary(s => s.Code, s => existing[s.Code].Id);
     }
 
-    static async Task<List<AssessmentItem>> UpsertItems(AppDbContext db, int classroomId, BookSheetPlan plan)
+    static async Task<List<AssessmentItem>> UpsertItems(AppDbContext db, int classroomId, BookSheetPlan plan, bool rounded)
     {
         var existing = await db.Items.Where(i => i.ClassroomId == classroomId).ToListAsync();
         var order = existing.Count == 0 ? 0 : existing.Max(i => i.SortOrder);
         var result = new List<AssessmentItem>(plan.Items.Count);
 
-        foreach (var row in plan.Items)
+        for (var index = 0; index < plan.Items.Count; index++)
         {
+            var row = plan.Items[index];
             // จับคู่ด้วยหัวตารางในไฟล์ก่อน ครูจะได้เปลี่ยนชื่อที่แสดงในเว็บได้โดยนำเข้าซ้ำแล้วไม่เกิดรายการใหม่
             // ถ้ายังไม่มี SourceKey (ข้อมูลที่นำเข้าก่อนมีฟีเจอร์นี้) ค่อยจับคู่ด้วยชื่อแล้วเติม SourceKey ให้
             var item = existing.FirstOrDefault(i => i.SourceKey == row.Name)
@@ -223,18 +322,22 @@ public static class BookImportEndpoints
                     Name = row.Name,
                     SourceKey = row.Name,
                     MaxScore = row.MaxScore,
+                    RawMaxScore = row.RawMaxScore,
                     SortOrder = ++order,
-                    TeacherOnly = row.TeacherOnly,
+                    // ทศนิยมที่ครูใช้ในไฟล์ (เทอม 2 ใช้ 1 ตำแหน่ง) · ใช้ตอนครูแก้คะแนนจริงในเว็บแล้วระบบคิดให้
+                    Decimals = rounded ? 0 : ScoreMath.DecimalsOf(plan.Scores
+                        .Where(s => s.ItemIndex == index && s.Value is not null)
+                        .Select(s => s.Value!.Value)),
                 };
                 db.Items.Add(item);
                 existing.Add(item);
             }
             else
             {
-                // ไม่แตะ Name เพราะครูอาจตั้งชื่อเองไว้แล้ว · คะแนนเต็มกับการซ่อนยังยึดตามไฟล์
+                // ไม่แตะ Name, การซ่อน, การโชว์คะแนนจริง, ทศนิยม เพราะครูตั้งเองในเว็บ · คะแนนเต็มยึดตามไฟล์
                 item.SourceKey = row.Name;
                 item.MaxScore = row.MaxScore;
-                item.TeacherOnly = row.TeacherOnly;
+                item.RawMaxScore = row.RawMaxScore;
             }
             result.Add(item);
         }
@@ -244,23 +347,28 @@ public static class BookImportEndpoints
     }
 
     static async Task UpsertScores(AppDbContext db, BookSheetPlan plan, Dictionary<string, int> students,
-        List<AssessmentItem> items, int teacherId, DateTime now)
+        List<AssessmentItem> items, Dictionary<string, ScoreState> before, HashSet<string> realZeros, int teacherId, DateTime now)
     {
         var itemIds = items.Select(i => i.Id).ToList();
         var existing = await db.Scores.Where(s => itemIds.Contains(s.ItemId)).ToDictionaryAsync(s => (s.ItemId, s.StudentId));
 
         foreach (var row in plan.Scores)
         {
-            var itemId = items[row.ItemIndex].Id;
-            var studentId = students[plan.Students[row.Row].Code];
+            var bookItem = plan.Items[row.ItemIndex];
+            var code = plan.Students[row.Row].Code;
+            var key = CellKey(plan.ClassroomName, code, bookItem.Name);
+            var old = before.TryGetValue(key, out var found) ? found : (ScoreState?)null;
+            if (AbsentRule.Decide(bookItem, row, old, realZeros.Contains(key)) is not { } next) continue;
 
+            var itemId = items[row.ItemIndex].Id;
+            var studentId = students[code];
             if (!existing.TryGetValue((itemId, studentId), out var score))
             {
                 score = new Score { ItemId = itemId, StudentId = studentId };
                 db.Scores.Add(score);
                 existing[(itemId, studentId)] = score;
             }
-            ScoreWriter.Set(db, score, row.Value, teacherId, now);
+            ScoreWriter.Set(db, score, next, teacherId, now);
         }
     }
 }

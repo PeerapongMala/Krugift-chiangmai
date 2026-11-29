@@ -121,6 +121,10 @@ namespace Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasComment("ห้องเรียน (Classrooms.Id)");
 
+                    b.Property<int>("Decimals")
+                        .HasColumnType("integer")
+                        .HasComment("ทศนิยมของคะแนนที่คิดเป็น ใช้ตอนครูแก้คะแนนจริงในเว็บแล้วระบบคิดให้ (0-2)");
+
                     b.Property<decimal>("MaxScore")
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)")
@@ -131,6 +135,15 @@ namespace Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasComment("ชื่อรายการ · ในห้องเดียวกันห้ามซ้ำ");
+
+                    b.Property<decimal?>("RawMaxScore")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasComment("คะแนนจริงเต็ม (เช่น 40) ก่อนคิดเป็น MaxScore · null = รายการคอลัมน์เดียว · ไม่นับในคะแนนรวม");
+
+                    b.Property<bool>("ShowRaw")
+                        .HasColumnType("boolean")
+                        .HasComment("true = นักเรียนเห็นคะแนนจริงเป็นบรรทัดรองใต้คะแนนที่คิดเป็นแล้ว");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
@@ -223,10 +236,19 @@ namespace Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasComment("นักเรียน (Students.Id)");
 
+                    b.Property<bool>("Absent")
+                        .HasColumnType("boolean")
+                        .HasComment("ขาดสอบ · Value/RawValue เป็น null · ไม่นับในคะแนนรวม");
+
+                    b.Property<decimal?>("RawValue")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasComment("คะแนนจริงก่อนคิดเป็น (เช่น 34 จาก 40) · ใช้กับรายการที่มี RawMaxScore · null = ไม่มี");
+
                     b.Property<decimal?>("Value")
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)")
-                        .HasComment("คะแนนที่ได้ · null = ยังไม่ได้กรอก · ห้ามเกินคะแนนเต็ม (ตรวจในแอป)");
+                        .HasComment("คะแนนที่ได้ (คิดเป็นแล้ว) · null = ยังไม่ได้กรอก · ห้ามเกินคะแนนเต็ม (ตรวจในแอป)");
 
                     b.HasKey("ItemId", "StudentId");
 
@@ -257,10 +279,28 @@ namespace Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasComment("รายการที่ถูกแก้ (Items.Id · อาจถูกลบไปแล้ว)");
 
+                    b.Property<bool>("NewAbsent")
+                        .HasColumnType("boolean")
+                        .HasComment("ขาดสอบหลังแก้");
+
+                    b.Property<decimal?>("NewRawValue")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasComment("คะแนนจริงหลังแก้");
+
                     b.Property<decimal?>("NewValue")
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)")
                         .HasComment("คะแนนหลังแก้ · null = ล้างเป็นว่าง");
+
+                    b.Property<bool>("OldAbsent")
+                        .HasColumnType("boolean")
+                        .HasComment("ขาดสอบก่อนแก้");
+
+                    b.Property<decimal?>("OldRawValue")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasComment("คะแนนจริงก่อนแก้");
 
                     b.Property<decimal?>("OldValue")
                         .HasPrecision(6, 2)

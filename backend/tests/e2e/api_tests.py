@@ -720,6 +720,101 @@ def run():
     record(g, "ครูอื่นลบรายการของภาคเรียนเรา",
            *other("DELETE", "/api/terms/%d/items?name=%s" % (book_term_id, quote("สอบ 2"))))
 
+    # ------------------------------------------------- 1 การสอบ = 1 รายการ (คะแนนจริง + คิดเป็น) + ขาดสอบ
+    g = "ABSENT"
+    status, abs_term = owner("POST", "/api/terms", {"name": "E2E ขาดสอบ"})
+    record(g, "สร้างภาคเรียนสำหรับขาดสอบ", status)
+    abs_term_id = abs_term["id"]
+    abs_base = "/api/terms/%d/import/book" % abs_term_id
+
+    def abs_book(second_raw, second_scaled):
+        """ไฟล์ครูแบบสอบ 2 คอลัมน์: คะแนนจริงเต็ม 40 (D) ตามด้วยคิดเป็นเต็ม 5 (E)"""
+        return xlsx([
+            ["รายชื่อนักเรียนชั้นมัธยมศึกษาปีที่ 5/5  ปีการศึกษา 2569"],
+            [None, None, None, "เก็บ 1 / อัตราส่วน", "เก็บ 1 / อัตราส่วน"],
+            [None, None, None, "สอบ 1", None],
+            ["เลขที่", "ชื่อ - นามสกุล", "รหัสนักเรียน", 40, 5],
+            [1, "ขยัน มาสอบ", "95001", 34, 4.3],
+            [2, "ไม่ได้ มาสอบ", "95002", second_raw, second_scaled],
+            [3, "ได้ ศูนย์จริง", "95003", 0, 0],
+        ])
+
+    first_file = abs_book(0, 0)
+    status, res = upload(owner, abs_base + "/preview", [("file", "book.xlsx", first_file)])
+    record(g, "ตรวจไฟล์ที่มีคะแนนจริงเป็น 0", status)
+    candidates = field(res, "absent") or []
+    value(g, "  จะตีเป็นขาดสอบ", [(a["classroom"], a["no"], a["student"], a["item"]) for a in candidates])
+    value(g, "  ยังไม่มีคนกลับมาสอบ", field(res, "returns"))
+    real_zero = [a["key"] for a in candidates if a["no"] == 3]
+
+    record(g, "realZeros ผิดรูปแบบ", *upload(owner, abs_base + "/commit", [("file", "book.xlsx", first_file)],
+                                            [("sheets", "Sheet1"), ("realZeros", "{ไม่ใช่ json")]))
+    status, _ = upload(owner, abs_base + "/commit", [("file", "book.xlsx", first_file)],
+                       [("sheets", "Sheet1"), ("realZeros", json.dumps(real_zero))])
+    record(g, "นำเข้า โดยเลขที่ 3 เอาติ๊กออก (ได้ 0 จริง)", status)
+
+    abs_room = owner("GET", "/api/terms/%d/classrooms" % abs_term_id)[1][0]["id"]
+
+    def abs_grid():
+        grid = owner("GET", "/api/classrooms/%d/scores" % abs_room)[1]
+        nos = {s["studentId"]: s["no"] for s in grid["students"]}
+        return grid, sorted((nos[s["studentId"]], s["value"], s["rawValue"], s["absent"]) for s in grid["scores"])
+
+    grid, cells = abs_grid()
+    value(g, "  รายการเดียวต่อการสอบ", [(i["name"], i["maxScore"], i["rawMaxScore"], i["decimals"]) for i in grid["items"]])
+    value(g, "  คะแนน (เลขที่, คิดเป็น, จริง, ขาดสอบ)", cells)
+    abs_item = grid["items"][0]["id"]
+    sid = {s["no"]: s["studentId"] for s in grid["students"]}
+
+    status, res = upload(owner, abs_base + "/preview", [("file", "book.xlsx", first_file)])
+    value(g, "  นำเข้าไฟล์เดิมซ้ำ ไม่ถามซ้ำ", field(res, "absent"))
+    upload(owner, abs_base + "/commit", [("file", "book.xlsx", first_file)], [("sheets", "Sheet1")])
+    value(g, "  นำเข้าซ้ำแล้วคงที่ครูเลือกไว้", abs_grid()[1])
+
+    # ครูกรอกคะแนนจริงในเว็บ → ระบบคิดเป็นให้ (28 × 5 / 40 = 3.5 · ทศนิยม 1 ตำแหน่งตามไฟล์)
+    status, res = owner("PUT", "/api/scores", {"itemId": abs_item, "studentId": sid[2], "rawValue": 28, "value": None,
+                                               "expected": None, "expectedRaw": None, "expectedAbsent": True})
+    record(g, "กรอกคะแนนจริงให้คนที่ขาดสอบ", status)
+    value(g, "  ระบบคิดเป็นให้", (field(res, "value"), field(res, "rawValue"), field(res, "absent")))
+    record(g, "ค่าที่เห็นไม่ตรง (มีคนแก้ไปก่อน)",
+           *owner("PUT", "/api/scores", {"itemId": abs_item, "studentId": sid[2], "absent": True,
+                                         "expected": None, "expectedRaw": None, "expectedAbsent": True}))
+    record(g, "คะแนนจริงเกินเต็ม",
+           *owner("PUT", "/api/scores", {"itemId": abs_item, "studentId": sid[2], "rawValue": 41, "value": None,
+                                         "expected": 3.5, "expectedRaw": 28, "expectedAbsent": False}))
+    status, res = owner("PUT", "/api/scores", {"itemId": abs_item, "studentId": sid[2], "absent": True,
+                                               "expected": 3.5, "expectedRaw": 28, "expectedAbsent": False})
+    record(g, "ตั้งกลับเป็นขาดสอบ", status)
+    audits = owner("GET", "/api/scores/audits?itemId=%d&studentId=%d" % (abs_item, sid[2]))[1] or []
+    value(g, "  ประวัติ (ใหม่สุดก่อน)", [(a["oldValue"], a["oldRawValue"], a["oldAbsent"], a["newValue"],
+                                        a["newRawValue"], a["newAbsent"]) for a in audits])
+
+    def me_items(code):
+        c = Client()
+        c("POST", "/api/auth/dev-login-student?studentCode=%s" % code)
+        return [(i["name"], i["value"], i["absent"], i["raw"]) for r in c("GET", "/api/me/scores")[1] for i in r["items"]]
+
+    value(g, "  นักเรียนที่ขาดสอบเห็น", me_items("95002"))
+    value(g, "  นักเรียนที่ได้ 0 จริงเห็น", me_items("95003"))
+    value(g, "  ยังไม่โชว์คะแนนจริง", me_items("95001"))
+    record(g, "โชว์คะแนนจริงทั้งวิชา", *owner("PATCH", "/api/terms/%d/items/show-raw" % abs_term_id,
+                                              {"name": None, "show": True}))
+    value(g, "  นักเรียนเห็นคะแนนจริงเป็นบรรทัดรอง", me_items("95001"))
+    record(g, "นักเรียนสั่งโชว์คะแนนจริง", *stu("PATCH", "/api/terms/%d/items/show-raw" % abs_term_id,
+                                               {"name": None, "show": False}))
+    record(g, "ครูอื่นสั่งโชว์คะแนนจริงของเรา", *other("PATCH", "/api/terms/%d/items/show-raw" % abs_term_id,
+                                                      {"name": None, "show": False}))
+
+    # สอบย้อนหลัง: ไฟล์รอบใหม่มีคะแนนของคนที่เคยขาดสอบ → ใช้คะแนนใหม่ และหน้าตรวจไฟล์แจ้งให้รู้
+    retake = abs_book(28, 3.5)
+    status, res = upload(owner, abs_base + "/preview", [("file", "book.xlsx", retake)])
+    value(g, "  แจ้งคนที่กลับมาสอบ", [(r["no"], r["value"], r["rawValue"]) for r in field(res, "returns") or []])
+    upload(owner, abs_base + "/commit", [("file", "book.xlsx", retake)], [("sheets", "Sheet1")])
+    value(g, "  หลังนำเข้าสอบย้อนหลัง", abs_grid()[1])
+
+    status, _ = owner("POST", "/api/terms/%d/delete-all" % abs_term_id, {"name": "E2E ขาดสอบ"})
+    record(g, "ลบภาคเรียนทดสอบขาดสอบ", status)
+
     # ---------------------------------------------------------------- ลบภาคเรียนพร้อมข้อมูล
     g = "PURGE"
     record(g, "ลบธรรมดาทั้งที่ยังมีห้อง", *owner("DELETE", "/api/terms/%d" % book_term_id))

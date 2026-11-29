@@ -35,11 +35,11 @@ public static class ExportEndpoints
             var itemIds = items.Select(i => i.Id).ToList();
             var scores = await db.Scores
                 .Where(s => itemIds.Contains(s.ItemId))
-                .Select(s => new { s.ItemId, s.StudentId, s.Value })
+                .Select(s => new { s.ItemId, s.StudentId, s.Value, s.Absent })
                 .ToListAsync();
 
             var bytes = ImportTemplates.Classroom(items, enrollments,
-                scores.ToDictionary(s => (s.ItemId, s.StudentId), s => s.Value));
+                scores.ToDictionary(s => (s.ItemId, s.StudentId), s => (s.Value, s.Absent)));
             return Results.File(bytes, ImportTemplates.ContentType, FileName(classroom.Name));
         });
     }

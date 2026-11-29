@@ -16,11 +16,18 @@ public record BookSheet(string Name, IReadOnlyList<SheetRow> Rows)
 /// นักเรียนหนึ่งคนที่อ่านได้จากชีท
 public record BookStudent(int Row, int No, string Code, string Title, string FirstName, string LastName, string Nickname);
 
-/// รายการคะแนนหนึ่งคอลัมน์ · TeacherOnly = คะแนนดิบที่ครูดูคนเดียว เด็กไม่เห็น
-public record BookItem(int Column, string Name, decimal MaxScore, bool TeacherOnly = false);
+/// <summary>
+/// การสอบหนึ่งครั้ง = รายการเดียว · Column = คอลัมน์ที่คิดเป็นแล้ว (นับในรวม)
+/// RawColumn/RawMaxScore = คอลัมน์คะแนนจริงก่อนคิดเป็น (เช่น H เต็ม 40) · null = สอบนี้มีคอลัมน์เดียว
+/// </summary>
+public record BookItem(int Column, string Name, decimal MaxScore, int? RawColumn = null, decimal? RawMaxScore = null)
+{
+    public bool HasRaw => RawColumn is not null;
+}
 
-/// คะแนนหนึ่งช่อง · ItemIndex ชี้ไปที่ลำดับใน Items ของชีทเดียวกัน
-public record BookScore(int Row, int ItemIndex, decimal Value);
+/// คะแนนหนึ่งช่อง · ItemIndex ชี้ไปที่ลำดับใน Items ของชีทเดียวกัน · Row = ลำดับนักเรียนในชีท
+/// RawValue = 0 ของสอบที่มีคะแนนจริง คือขาดสอบ (ตัดสินที่ BookImportEndpoints ไม่ใช่ที่นี่)
+public record BookScore(int Row, int ItemIndex, decimal? Value, decimal? RawValue = null);
 
 /// แผนของชีทเดียว = ห้องเรียนหนึ่งห้อง
 public record BookSheetPlan(

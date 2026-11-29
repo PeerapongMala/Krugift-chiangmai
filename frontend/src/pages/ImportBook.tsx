@@ -28,7 +28,19 @@ type SheetReport = {
 
 type ImportError = { row: number | null; column: string | null; message: string }
 
-type Preview = { sheets: SheetReport[]; errorCount: number; errors: ImportError[] }
+/** ช่องที่คะแนนจริงเป็น 0 → จะตีเป็นขาดสอบ · ครูเอาติ๊กออกได้ (= ได้ 0 จริง) · key ส่งกลับไปตอนนำเข้า */
+type AbsentCandidate = { key: string; classroom: string; no: number; student: string; item: string }
+
+/** เคยขาดสอบ แต่ไฟล์รอบนี้มีคะแนนแล้ว (สอบย้อนหลัง) */
+type AbsentReturn = { classroom: string; no: number; student: string; item: string; value: number | null; rawValue: number | null }
+
+type Preview = {
+  sheets: SheetReport[]
+  errorCount: number
+  errors: ImportError[]
+  absent: AbsentCandidate[]
+  returns: AbsentReturn[]
+}
 
 function checkFile(file: File | null): string | null {
   if (!file) return 'กรุณาเลือกไฟล์ Excel (.xlsx)'
@@ -50,6 +62,8 @@ export default function ImportBook() {
   const [imported, setImported] = useState<string[] | null>(null)
   // ปัดคะแนนที่หารแล้วเป็นจำนวนเต็มตั้งแต่ตอนนำเข้า (คะแนนดิบของครูเก็บค่าตามไฟล์เสมอ)
   const [round, setRound] = useState(false)
+  /** ช่องที่ครูเอาติ๊กขาดสอบออก = ได้ 0 จริง */
+  const [realZeros, setRealZeros] = useState<string[]>([])
   const checking = useSubmit()
   const saving = useSubmit()
   const busy = checking.busy || saving.busy
@@ -59,6 +73,7 @@ export default function ImportBook() {
     body.append('file', selected)
     if (sheets) body.append('sheets', sheets.join(','))
     body.append('round', String(round))
+    body.append('realZeros', JSON.stringify(realZeros))
     return api<T>(`/terms/${termId}/import/book/${step}`, { method: 'POST', body })
   }
 
@@ -78,6 +93,7 @@ export default function ImportBook() {
     await checking.run(async () => {
       const result = await upload<Preview>('preview', selected)
       setPreview(result)
+      setRealZeros([])
       // ติ๊กให้เองเฉพาะชีทห้องเรียนที่ตรวจแล้วไม่มีจุดผิด ครูเอาออกเองได้
       setChosen(result.sheets.filter((s) => s.isRoomSheet && s.errorCount === 0).map((s) => s.name))
     })
@@ -214,6 +230,16 @@ export default function ImportBook() {
             </Rows>
           </div>
 
+          <AbsentReview
+            preview={preview}
+            chosen={chosen}
+            realZeros={realZeros}
+            busy={busy}
+            onToggle={(key) =>
+              setRealZeros((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]))
+            }
+          />
+
           {preview.errorCount > 0 && <ErrorTable errors={preview.errors} total={preview.errorCount} />}
 
           <FormError message={saving.error} />
@@ -239,6 +265,74 @@ export default function ImportBook() {
         </section>
       )}
     </>
+  )
+}
+
+/**
+ * กฎขาดสอบ: สอบที่มีคะแนนจริง ถ้าคะแนนจริงเป็น 0 = ขาดสอบ · ติ๊กไว้ให้ ครูเอาออกได้ (= ได้ 0 จริง)
+ * ช่องที่เคยตัดสินไว้แล้วไม่ถามซ้ำ (server ไม่ส่งมา) · เคยขาดสอบแต่ไฟล์มีคะแนนแล้ว แจ้งให้รู้ว่าจะเปลี่ยน
+ * โชว์เฉพาะห้องของชีทที่เลือกไว้
+ */
+function AbsentReview({
+  preview,
+  chosen,
+  realZeros,
+  busy,
+  onToggle,
+}: {
+  preview: Preview
+  chosen: string[]
+  realZeros: string[]
+  busy: boolean
+  onToggle: (key: string) => void
+}) {
+  const rooms = new Set(preview.sheets.filter((s) => chosen.includes(s.name)).map((s) => s.classroom))
+  const absent = preview.absent.filter((a) => rooms.has(a.classroom))
+  const returns = preview.returns.filter((r) => rooms.has(r.classroom))
+  if (absent.length === 0 && returns.length === 0) return null
+
+  const ticked = absent.filter((a) => !realZeros.includes(a.key)).length
+
+  return (
+    <div className="mt-4 grid gap-3">
+      {absent.length > 0 && (
+        <div className="rounded-lg border p-3">
+          <h3 className="font-medium">ตีเป็นขาดสอบ {ticked} คน (คะแนนจริงเป็น 0)</h3>
+          <p className="text-xs text-muted-foreground">เอาติ๊กออก = ได้ 0 จริง · ครั้งถัดไปที่นำเข้าไฟล์เดิม ระบบจำที่เลือกไว้</p>
+          <ul className="mt-2 grid gap-1">
+            {absent.map((a) => (
+              <li key={a.key}>
+                <label className="flex min-h-10 cursor-pointer items-center gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-primary"
+                    checked={!realZeros.includes(a.key)}
+                    disabled={busy}
+                    onChange={() => onToggle(a.key)}
+                  />
+                  <span>
+                    {a.classroom} เลขที่ {a.no} {a.student} · {a.item}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {returns.length > 0 && (
+        <div className="rounded-lg border p-3">
+          <h3 className="font-medium">เคยขาดสอบ ตอนนี้มีคะแนนแล้ว {returns.length} คน</h3>
+          <ul className="mt-2 grid gap-1 text-sm">
+            {returns.map((r) => (
+              <li key={`${r.classroom}-${r.no}-${r.item}`}>
+                {r.classroom} เลขที่ {r.no} {r.student} · {r.item}: ขาดสอบ → {r.rawValue ?? r.value}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }
 

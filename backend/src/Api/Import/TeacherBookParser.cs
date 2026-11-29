@@ -36,12 +36,8 @@ public static partial class TeacherBookParser
     /// ชีทที่ไม่มีหัวตาราง (เช่น ชีทสรุปคะแนนรวม) ไม่ใช่ห้องเรียน ข้ามได้เลย ไม่ใช่จุดผิด
     public static bool IsRoomSheet(BookSheet sheet) => FindHeaderRow(sheet) != 0;
 
-    /// ต่อท้ายชื่อรายการคะแนนดิบ (และ SourceKey) · ใช้บอกว่ารายการนี้คือคะแนนสอบเดียวกับคู่ที่หารแล้ว
-    /// คะแนนรวมจึงต้องไม่นับรายการนี้ แม้ครูจะเปิดให้นักเรียนเห็น · ห้ามเปลี่ยนคำนี้ (นำเข้าซ้ำจะจับคู่ไม่เจอ)
-    public const string RawMarker = "(คะแนนดิบ)";
-
     /// <param name="roundScores">
-    /// ปัดคะแนนของรายการที่นักเรียนเห็นให้เป็นจำนวนเต็ม (คะแนนดิบของครูไม่ถูกแตะ)
+    /// ปัดคะแนนที่คิดเป็นแล้วให้เป็นจำนวนเต็ม (คะแนนจริงไม่ถูกแตะ)
     /// ครูขอ เพราะคะแนนที่หารแล้วในไฟล์เป็นเลขอย่าง 7.33 ซึ่งอ่านยากสำหรับเด็ก
     /// </param>
     public static BookSheetPlan? Parse(BookSheet sheet, ImportErrors errors, bool roundScores = false)
@@ -122,9 +118,10 @@ public static partial class TeacherBookParser
     }
 
     /// <summary>
-    /// คอลัมน์ที่นำเข้า: เอาเฉพาะคอลัมน์สอบ ซึ่งในไฟล์ครูมีคะแนนดิบ 1 คอลัมน์ตามด้วยคอลัมน์ที่หารแล้ว
-    ///   คอลัมน์แรก    = คะแนนดิบ เช่น สอบ 1 เต็ม 45 → เก็บไว้ให้ครูดูคนเดียว
-    ///   คอลัมน์ที่หาร = คะแนนเก็บ เต็ม 10 → อันนี้คือที่เด็กเห็น
+    /// คอลัมน์ที่นำเข้า: เอาเฉพาะคอลัมน์สอบ ซึ่งในไฟล์ครูมีคะแนนจริง 1 คอลัมน์ตามด้วยคอลัมน์ที่หารแล้ว
+    /// ทั้งสองคอลัมน์เป็นสอบครั้งเดียวกัน จึงเป็นรายการเดียว (1 การสอบ = 1 รายการ)
+    ///   คอลัมน์แรก    = คะแนนจริง เช่น สอบ 1 เต็ม 45 → RawMaxScore
+    ///   คอลัมน์ที่หาร = คะแนนเก็บ เต็ม 10 → MaxScore นับในคะแนนรวม
     /// ครูทำคอลัมน์หารไว้หลายแบบติดกัน (H หารด้วย 45 · I หารด้วย 40) ครูยืนยันให้ใช้ "อันสุดท้าย"
     /// คอลัมน์ที่มีหัวของตัวเอง (เช่น เอกสาร) ถือเป็นรายการอื่น ไม่ใช่คอลัมน์หารของสอบครั้งนี้
     /// </summary>
@@ -143,11 +140,10 @@ public static partial class TeacherBookParser
             var scaledMax = scaledColumn > c ? MaxScoreAt(sheet, headerRow, scaledColumn, errors) : null;
             var hasScaled = scaledMax is not null;
 
-            // ชื่อหลักเป็นของคอลัมน์ที่เด็กเห็น ส่วนคะแนนดิบต่อท้ายชื่อไว้ว่าเป็นคะแนนดิบ
+            // ชื่อ (และ SourceKey) ตั้งจากคอลัมน์ที่หารแล้วเหมือนเดิม รายการที่นำเข้าไว้ก่อนรวมคู่จะจับคู่ตอนนำเข้าซ้ำได้
             if (hasScaled)
             {
-                items.Add(new BookItem(scaledColumn, UniqueName(name, Cells.ColumnLetter(scaledColumn), used), scaledMax!.Value));
-                items.Add(new BookItem(c, UniqueName($"{name} {RawMarker}", Cells.ColumnLetter(c), used), rawMax, TeacherOnly: true));
+                items.Add(new BookItem(scaledColumn, UniqueName(name, Cells.ColumnLetter(scaledColumn), used), scaledMax!.Value, c, rawMax));
                 c = scaledColumn;
             }
             else
@@ -345,23 +341,34 @@ public static partial class TeacherBookParser
     {
         for (var i = 0; i < items.Count; i++)
         {
-            var cell = sheet.Cell(row, items[i].Column);
-            if (cell.Kind == CellKind.Blank) continue;
+            var item = items[i];
+            if (!ReadCell(sheet, row, item.Column, item.MaxScore, errors, out var value)) continue;
 
-            var (value, error) = Cells.Score(CapAtMax(Round2(cell), items[i].MaxScore), items[i].MaxScore);
-            if (error is not null)
-            {
-                errors.Cell(row, Cells.ColumnLetter(items[i].Column), error);
-                continue;
-            }
-            if (value is null) continue;
+            decimal? raw = null;
+            if (item.RawColumn is { } rawColumn && !ReadCell(sheet, row, rawColumn, item.RawMaxScore!.Value, errors, out raw)) continue;
+            if (value is null && raw is null) continue;
 
-            // ปัดเฉพาะคอลัมน์ที่หารแล้ว (คะแนนดิบเป็นค่าที่ครูกรอกเอง ต้องเก็บไว้ตรงตามไฟล์)
-            var score = roundScores && !items[i].TeacherOnly
-                ? Rounding.ToWhole(value.Value, items[i].MaxScore)
-                : value.Value;
+            // ปัดเฉพาะคะแนนที่คิดเป็นแล้ว (คะแนนจริงเป็นค่าที่ครูกรอกเอง ต้องเก็บไว้ตรงตามไฟล์)
+            if (roundScores && value is { } v) value = Rounding.ToWhole(v, item.MaxScore);
 
-            scores.Add(new BookScore(studentIndex, i, score));
+            scores.Add(new BookScore(studentIndex, i, value, raw));
         }
+    }
+
+    /// อ่านคะแนนหนึ่งช่อง · false = ช่องผิด (บันทึกจุดผิดแล้ว) · ช่องว่างได้ value = null
+    static bool ReadCell(BookSheet sheet, int row, int column, decimal maxScore, ImportErrors errors, out decimal? value)
+    {
+        value = null;
+        var cell = sheet.Cell(row, column);
+        if (cell.Kind == CellKind.Blank) return true;
+
+        var (read, error) = Cells.Score(CapAtMax(Round2(cell), maxScore), maxScore);
+        if (error is not null)
+        {
+            errors.Cell(row, Cells.ColumnLetter(column), error);
+            return false;
+        }
+        value = read;
+        return true;
     }
 }

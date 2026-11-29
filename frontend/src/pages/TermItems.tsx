@@ -27,6 +27,12 @@ type TermItem = {
   visible: boolean | null
   /** null = คะแนนเต็มไม่เท่ากันทุกห้อง */
   maxScore: number | null
+  /** คะแนนจริงเต็ม (เช่น 40) · null = รายการคอลัมน์เดียว */
+  rawMaxScore: number | null
+  /** นักเรียนเห็นคะแนนจริงเป็นบรรทัดรอง · null = คละกัน */
+  showRaw: boolean | null
+  /** ทศนิยมของคะแนนที่ระบบคิดจากคะแนนจริง */
+  decimals: number
   scoredCount: number
   fractionalCount: number
 }
@@ -70,6 +76,14 @@ export default function TermItems() {
     })
   }
 
+  /** โชว์คะแนนจริงเป็นบรรทัดรองให้นักเรียน · name null = ทุกรายการที่มีคะแนนจริง (บางวิชาโชว์ บางวิชาไม่) */
+  async function setShowRaw(name: string | null, show: boolean) {
+    await action.run(async () => {
+      await api(`/terms/${termId}/items/show-raw`, { method: 'PATCH', json: { name, show } })
+      await refresh()
+    })
+  }
+
   /** รายการที่เพิ่มจากหน้านี้ถูกสร้างให้ทุกห้องในภาคเรียน ครูจะได้ไม่ต้องไล่เพิ่มทีละห้อง */
   async function create(f: FormData) {
     const name = String(f.get('name') ?? '')
@@ -91,12 +105,13 @@ export default function TermItems() {
     if (!editing) return
     const newName = String(f.get('name') ?? '')
     const maxScore = Number(f.get('maxScore'))
+    const decimals = f.has('decimals') ? Number(f.get('decimals')) : null
     if (!form.check(firstError(validate.name(newName, 'ชื่อรายการ'), validate.maxScore(maxScore)))) return
 
     const ok = await form.run(async () => {
       const done = await api<{ classrooms: number }>(`/terms/${termId}/items`, {
         method: 'PATCH',
-        json: { name: editing.name, newName, maxScore },
+        json: { name: editing.name, newName, maxScore, decimals },
       })
       await refresh()
       setNote(`แก้ "${newName.trim()}" ใน ${done.classrooms} ห้องแล้ว`)
@@ -160,6 +175,9 @@ export default function TermItems() {
       <TermTabs termId={termId} active="items" />
 
       <TabToolbar>
+        {items.data?.some((i) => i.rawMaxScore !== null) && (
+          <ShowAllRawButton items={items.data} busy={action.busy} onSet={(show) => setShowRaw(null, show)} />
+        )}
         <Button variant="outline" disabled={action.busy} onClick={roundScores}>
           ปัดคะแนนเป็นจำนวนเต็ม
         </Button>
@@ -182,6 +200,7 @@ export default function TermItems() {
                   <Meta>
                     <span>{item.classrooms} ห้อง</span>
                     <span>{item.maxScore === null ? 'คะแนนเต็มไม่เท่ากัน' : `เต็ม ${item.maxScore} คะแนน`}</span>
+                    {item.rawMaxScore !== null && <span>คะแนนจริงเต็ม {item.rawMaxScore}</span>}
                     <span>{item.scoredCount > 0 ? `กรอกแล้ว ${item.scoredCount} คน` : 'ยังไม่ได้กรอกคะแนน'}</span>
                     {item.fractionalCount > 0 && <span className="text-primary">มีเศษ {item.fractionalCount} ช่อง</span>}
                   </Meta>
@@ -197,6 +216,16 @@ export default function TermItems() {
                     />
                     {item.visible === null ? 'บางห้องซ่อนอยู่' : 'นักเรียนเห็น'}
                   </label>
+                  {item.rawMaxScore !== null && (
+                    <label className="flex h-10 cursor-pointer items-center gap-2 rounded-md px-2 text-sm">
+                      <Switch
+                        checked={item.showRaw === true}
+                        onCheckedChange={() => setShowRaw(item.name, item.showRaw !== true)}
+                        disabled={action.busy}
+                      />
+                      โชว์คะแนนจริง
+                    </label>
+                  )}
                   <Button variant="outline" size="sm" disabled={action.busy} onClick={() => setEditing(item)}>
                     แก้ไข
                   </Button>
@@ -247,9 +276,33 @@ export default function TermItems() {
           defaultValue={editing?.maxScore ?? undefined}
           required
         />
+        {/* ใช้ตอนครูแก้คะแนนจริงในตารางคะแนน แล้วระบบคิดคะแนนเก็บให้ · คะแนนที่นำเข้าจากไฟล์ไม่ถูกคิดใหม่ */}
+        {editing?.rawMaxScore != null && (
+          <Field
+            label="ทศนิยมของคะแนนที่ระบบคิดจากคะแนนจริง"
+            name="decimals"
+            type="number"
+            min={0}
+            max={2}
+            step={1}
+            defaultValue={editing.decimals}
+            hint="0 = จำนวนเต็ม (4) · 1 = 4.3 · 2 = 4.25 · ใช้ตอนกรอกคะแนนจริงในตารางคะแนน"
+            required
+          />
+        )}
       </Modal>
 
       {dialog}
     </>
+  )
+}
+
+/** ทุกรายการโชว์อยู่แล้ว = ปุ่มปิดทั้งหมด · ไม่งั้นเป็นปุ่มเปิดทั้งหมด */
+function ShowAllRawButton({ items, busy, onSet }: { items: TermItem[]; busy: boolean; onSet: (show: boolean) => void }) {
+  const allShown = items.filter((i) => i.rawMaxScore !== null).every((i) => i.showRaw === true)
+  return (
+    <Button variant="outline" disabled={busy} onClick={() => onSet(!allShown)}>
+      {allShown ? 'ซ่อนคะแนนจริงทั้งหมด' : 'โชว์คะแนนจริงทั้งหมด'}
+    </Button>
   )
 }

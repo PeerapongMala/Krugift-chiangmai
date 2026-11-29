@@ -87,11 +87,9 @@ public static class PublicEndpoints
                     i.ClassroomId,
                     i.Name,
                     i.MaxScore,
-                    i.SourceKey,
-                    Value = db.Scores
-                        .Where(s => s.ItemId == i.Id && s.StudentId == studentId)
-                        .Select(s => s.Value)
-                        .FirstOrDefault(),
+                    i.RawMaxScore,
+                    i.ShowRaw,
+                    Score = db.Scores.FirstOrDefault(s => s.ItemId == i.Id && s.StudentId == studentId),
                 })
                 .ToListAsync();
 
@@ -103,21 +101,19 @@ public static class PublicEndpoints
                 req.No,
                 Terms = enrollments.Select(e =>
                 {
-                    // คะแนนจริงที่ครูเปิดให้เห็นถูกรวมเป็นบรรทัดรองของคู่ที่หารแล้ว (ScoreLines) ไม่แยกการ์ด
-                    var mine = ScoreLines.Fold(items
+                    var mine = ScoreLines.From(items
                         .Where(i => i.ClassroomId == e.ClassroomId)
-                        .Select(i => new ItemRow(i.Id, i.Name, i.MaxScore, i.SourceKey, i.Value))
-                        .ToList());
-                    // รวมเฉพาะรายการที่มีคะแนนแล้ว รายการที่ครูยังไม่ได้สอบไม่ถูกนับเป็นคะแนนที่หายไป
-                    // ไม่นับคะแนนดิบที่หาคู่ไม่เจอ เพราะเป็นคะแนนสอบเดียวกับคู่ที่หารแล้ว นับด้วยจะนับซ้ำ
-                    var counted = mine.Where(i => i.Value != null && !i.IsRaw).ToList();
+                        .Select(i => new ItemRow(i.Id, i.Name, i.MaxScore, i.RawMaxScore, i.ShowRaw,
+                            i.Score?.Value, i.Score?.RawValue, i.Score?.Absent ?? false)));
+                    // รวมเฉพาะรายการที่มีคะแนนแล้ว ยังไม่สอบ/ขาดสอบ ไม่ถูกนับเป็นคะแนนที่หายไป
+                    var (total, full) = ScoreLines.Totals(mine);
                     return new
                     {
                         e.Term,
                         // ไม่ส่ง Id ออกหน้าสาธารณะ หน้านี้ไม่มีปุ่มสอบถาม
-                        Items = mine.Select(i => new { i.Name, i.MaxScore, i.IsRaw, i.Value, i.Raw }),
-                        Total = counted.Sum(i => i.Value ?? 0),
-                        Full = counted.Sum(i => i.MaxScore),
+                        Items = mine.Select(i => new { i.Name, i.MaxScore, i.Value, i.Absent, i.Raw }),
+                        Total = total,
+                        Full = full,
                     };
                 }),
             });

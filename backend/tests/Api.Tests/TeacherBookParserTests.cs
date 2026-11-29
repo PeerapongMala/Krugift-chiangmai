@@ -86,16 +86,14 @@ public class TeacherBookParserTests
     }
 
     [Fact]
-    public void เอาเฉพาะคอลัมน์สอบ_คะแนนที่หารแล้วให้เด็กเห็น_คะแนนดิบเฉพาะครู()
+    public void เอาเฉพาะคอลัมน์สอบ_หนึ่งการสอบเป็นรายการเดียวที่มีคะแนนจริงกับคะแนนที่หารแล้ว()
     {
         var (plan, _) = Parse(Sample());
 
         // เอกสาร แบบฝึกหัด และคอลัมน์หารซ้ำอันที่สาม ไม่ถูกนำเข้า
-        Assert.Equal(
-            ["จำนวนเต็ม สอบ 1", "จำนวนเต็ม สอบ 1 (คะแนนดิบ)", "สอบกลางภาค", "สอบกลางภาค (คะแนนดิบ)"],
-            plan!.Items.Select(i => i.Name));
-        Assert.Equal([10m, 45m, 20m, 35m], plan.Items.Select(i => i.MaxScore));
-        Assert.Equal([false, true, false, true], plan.Items.Select(i => i.TeacherOnly));
+        Assert.Equal(["จำนวนเต็ม สอบ 1", "สอบกลางภาค"], plan!.Items.Select(i => i.Name));
+        Assert.Equal([10m, 20m], plan.Items.Select(i => i.MaxScore));
+        Assert.Equal([45m, 35m], plan.Items.Select(i => i.RawMaxScore));
     }
 
     [Fact]
@@ -110,7 +108,8 @@ public class TeacherBookParserTests
 
         var (plan, _) = Parse(sheet);
 
-        Assert.Equal(["สอบ 2", "สอบปลายภาค", "สอบปลายภาค (คะแนนดิบ)"], plan!.Items.Select(i => i.Name));
+        Assert.Equal(["สอบ 2", "สอบปลายภาค"], plan!.Items.Select(i => i.Name));
+        Assert.Equal([null, 30m], plan.Items.Select(i => i.RawMaxScore));
     }
 
     [Fact]
@@ -142,10 +141,11 @@ public class TeacherBookParserTests
         var (plan, errors) = Parse(sheet);
 
         Assert.Equal(0, errors.Count);
-        // เอาคอลัมน์หารอันสุดท้าย (8.13) เป็นคะแนนที่เด็กเห็น · เก็บคะแนนดิบไว้ให้ครู · คอลัมน์ "เอกสาร" ไม่ถูกดูด
-        Assert.Equal(["จำนวนเต็ม สอบ 1", "จำนวนเต็ม สอบ 1 (คะแนนดิบ)"], plan!.Items.Select(i => i.Name));
-        Assert.Equal([10m, 45m], plan.Items.Select(i => i.MaxScore));
-        Assert.Equal([8.13m, 32.5m], plan.Scores.Select(s => s.Value));
+        // เอาคอลัมน์หารอันสุดท้าย (8.13) เป็นคะแนนที่เด็กเห็น · คะแนนจริงอยู่ในรายการเดียวกัน · คอลัมน์ "เอกสาร" ไม่ถูกดูด
+        Assert.Equal(["จำนวนเต็ม สอบ 1"], plan!.Items.Select(i => i.Name));
+        Assert.Equal([10m], plan.Items.Select(i => i.MaxScore));
+        Assert.Equal([45m], plan.Items.Select(i => i.RawMaxScore));
+        Assert.Equal([(8.13m, 32.5m)], plan.Scores.Select(s => (s.Value!.Value, s.RawValue!.Value)));
     }
 
     [Fact]
@@ -162,9 +162,10 @@ public class TeacherBookParserTests
         var (plan, errors) = Parse(sheet);
 
         Assert.Equal(0, errors.Count);
-        Assert.Equal(["สอบกลางภาค", "สอบกลางภาค (คะแนนดิบ)"], plan!.Items.Select(i => i.Name));
-        Assert.Equal([20m, 35m], plan.Items.Select(i => i.MaxScore));
-        Assert.Equal([18.86m, 33m], plan.Scores.Select(s => s.Value));
+        Assert.Equal(["สอบกลางภาค"], plan!.Items.Select(i => i.Name));
+        Assert.Equal([20m], plan.Items.Select(i => i.MaxScore));
+        Assert.Equal([35m], plan.Items.Select(i => i.RawMaxScore));
+        Assert.Equal([(18.86m, 33m)], plan.Scores.Select(s => (s.Value!.Value, s.RawValue!.Value)));
     }
 
     [Fact]
@@ -174,8 +175,9 @@ public class TeacherBookParserTests
         var plan = TeacherBookParser.Parse(Sample(), errors, roundScores: true);
 
         Assert.Equal(0, errors.Count);
-        // คนแรกเรียงตามลำดับรายการ: สอบ 1 หารแล้ว 7.22 → 7 · ดิบ 32.5 คงเดิม · กลางภาคหารแล้ว 18.86 → 19 · ดิบ 33 คงเดิม
-        Assert.Equal([7m, 32.5m, 19m, 33m], plan!.Scores.Where(s => s.Row == 0).Select(s => s.Value));
+        // สอบ 1 หารแล้ว 7.22 → 7 · จริง 32.5 คงเดิม · กลางภาคหารแล้ว 18.86 → 19 · จริง 33 คงเดิม
+        Assert.Equal([7m, 19m], plan!.Scores.Where(s => s.Row == 0).Select(s => s.Value!.Value));
+        Assert.Equal([32.5m, 33m], plan.Scores.Where(s => s.Row == 0).Select(s => s.RawValue!.Value));
     }
 
     [Fact]
@@ -183,7 +185,8 @@ public class TeacherBookParserTests
     {
         var (plan, _) = Parse(Sample());
 
-        Assert.Equal([7.22m, 32.5m, 18.86m, 33m], plan!.Scores.Where(s => s.Row == 0).Select(s => s.Value));
+        Assert.Equal([7.22m, 18.86m], plan!.Scores.Where(s => s.Row == 0).Select(s => s.Value!.Value));
+        Assert.Equal([32.5m, 33m], plan.Scores.Where(s => s.Row == 0).Select(s => s.RawValue!.Value));
     }
 
     [Fact]
@@ -192,9 +195,11 @@ public class TeacherBookParserTests
         var (plan, errors) = Parse(Sample());
 
         Assert.Equal(0, errors.Count);
-        // คนแรกมีทั้งคะแนนหารแล้วและคะแนนดิบของสอบ 1 กับสอบกลางภาค · คนที่สองมีแค่คะแนนดิบของสอบ 1
-        Assert.Equal(4, plan!.Scores.Count(s => s.Row == 0));
-        Assert.Equal(1, plan.Scores.Count(s => s.Row == 1));
+        // คนแรกมีคะแนนทั้งสอบ 1 กับสอบกลางภาค · คนที่สองมีแค่คะแนนจริงของสอบ 1 (ช่องหารว่าง)
+        Assert.Equal(2, plan!.Scores.Count(s => s.Row == 0));
+        var second = Assert.Single(plan.Scores, s => s.Row == 1);
+        Assert.Null(second.Value);
+        Assert.Equal(14.5m, second.RawValue);
     }
 
     [Fact]
@@ -307,6 +312,23 @@ public class TeacherBookParserTests
         var (_, errors) = Parse(sheet);
 
         Assert.Contains(errors.Result<BookPlan>(null).Errors, e => e.Message.Contains("ไม่ใช่ตัวเลข"));
+    }
+
+    [Fact]
+    public void คะแนนจริงเป็นศูนย์อ่านเป็น0_ให้หน้านำเข้าตัดสินขาดสอบ()
+    {
+        var sheet = Book("ห้อง 1",
+            Row("ปีที่ 1/1"),
+            Row(null, null, null, "ก / อัตราส่วน", "ก / อัตราส่วน"),
+            Row(null, null, null, "สอบ 1", null),
+            Row("เลขที่", "ชื่อ - นามสกุล", "รหัสนักเรียน", 40, 5),
+            Row(1, "สมชาย ใจดี", "70001", 0, 0),
+            Row(2, "สมหญิง ใจงาม", "70002", 34, 4.3));
+
+        var (plan, errors) = Parse(sheet);
+
+        Assert.Equal(0, errors.Count);
+        Assert.Equal([(0m, 0m), (4.3m, 34m)], plan!.Scores.Select(s => (s.Value!.Value, s.RawValue!.Value)));
     }
 
     [Fact]

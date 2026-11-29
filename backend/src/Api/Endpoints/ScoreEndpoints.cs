@@ -2,16 +2,26 @@ using System.Security.Claims;
 using Api.Auth;
 using Api.Common;
 using Api.Data;
-using Api.Import;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Endpoints;
 
-/// <param name="Expected">
-/// ค่าที่ครูเห็นอยู่บนหน้าจอตอนกดแก้ · ใช้ตรวจว่ามีใครแก้ช่องนี้ไปก่อนหรือเปล่า
-/// ถ้าไม่ตรงกับในฐานข้อมูลจะตอบ 409 แทนที่จะทับของเขาเงียบ ๆ
-/// </param>
-public record SetScoreRequest(int ItemId, int StudentId, decimal? Value, decimal? Expected);
+/// <summary>
+/// แก้คะแนนหนึ่งช่อง
+///   Absent = true      → ขาดสอบ (ไม่สนค่าอื่น)
+///   RawValue มีค่า     → คะแนนจริง · Value ว่าง = ให้ระบบคิดเป็นให้ตามทศนิยมของรายการ · Value มีค่า = ครูพิมพ์ทับเอง
+///   ทั้งคู่ว่าง         → ล้างช่องเป็นว่าง
+/// Expected* = ค่าที่ครูเห็นอยู่บนหน้าจอตอนกดแก้ · ถ้าไม่ตรงกับในฐานข้อมูลจะตอบ 409 แทนที่จะทับของคนอื่นเงียบ ๆ
+/// </summary>
+public record SetScoreRequest(
+    int ItemId,
+    int StudentId,
+    decimal? Value,
+    decimal? Expected,
+    decimal? RawValue = null,
+    bool Absent = false,
+    decimal? ExpectedRaw = null,
+    bool ExpectedAbsent = false);
 
 /// ตารางคะแนน · แก้ทีละช่องและเขียน ScoreAudit ทุกครั้งตามกฎโปรเจกต์
 public static class ScoreEndpoints
@@ -29,8 +39,7 @@ public static class ScoreEndpoints
             var items = await db.ItemsOf(user)
                 .Where(i => i.ClassroomId == id)
                 .OrderBy(i => i.SortOrder).ThenBy(i => i.Id)
-                // IsRaw = คะแนนดิบคู่กับรายการที่หารแล้ว ไม่นับในคะแนนรวม (คะแนนสอบเดียวกันคนละหน่วย)
-                .Select(i => new { i.Id, i.Name, i.MaxScore, i.TeacherOnly, IsRaw = i.SourceKey.Contains(TeacherBookParser.RawMarker) })
+                .Select(i => new { i.Id, i.Name, i.MaxScore, i.TeacherOnly, i.RawMaxScore, i.Decimals })
                 .ToListAsync();
 
             var students = await db.EnrollmentsOf(user)
@@ -41,8 +50,8 @@ public static class ScoreEndpoints
 
             var itemIds = items.Select(i => i.Id).ToList();
             var scores = await db.Scores
-                .Where(s => itemIds.Contains(s.ItemId) && s.Value != null)
-                .Select(s => new { s.ItemId, s.StudentId, s.Value })
+                .Where(s => itemIds.Contains(s.ItemId) && (s.Value != null || s.RawValue != null || s.Absent))
+                .Select(s => new { s.ItemId, s.StudentId, s.Value, s.RawValue, s.Absent })
                 .ToListAsync();
 
             // termId ไว้ให้หน้าเว็บลิงก์ไปจัดการรายการคะแนนของภาคเรียนได้ตอนที่ห้องยังไม่มีรายการ
@@ -59,14 +68,15 @@ public static class ScoreEndpoints
                 .AnyAsync(e => e.ClassroomId == item.ClassroomId && e.StudentId == req.StudentId);
             if (!enrolled) return Problems.NotFound("นักเรียนคนนี้ในห้องนี้");
 
-            if (Validate.Score(req.Value, item.MaxScore) is { } error) return Problems.Invalid(error);
+            var (next, error) = NextState(item, req);
+            if (error is not null) return Problems.Invalid(error);
 
             var score = await db.Scores.FirstOrDefaultAsync(s => s.ItemId == req.ItemId && s.StudentId == req.StudentId);
+            var current = score is null ? ScoreState.Missing : ScoreState.Of(score);
 
             // กันครูสองคนแก้ช่องเดียวกันพร้อมกันแล้วคนหลังทับคนแรกโดยไม่มีใครรู้
-            if (score?.Value != req.Expected)
-                return Problems.Conflict(
-                    $"คะแนนช่องนี้ถูกแก้ไปแล้วเป็น {(score?.Value is { } v ? v.ToString("0.##") : "ว่าง")} กรุณารีเฟรชแล้วลองใหม่");
+            if (current != new ScoreState(req.Expected, req.ExpectedRaw, req.ExpectedAbsent))
+                return Problems.Conflict($"คะแนนช่องนี้ถูกแก้ไปแล้วเป็น {Describe(current)} กรุณารีเฟรชแล้วลองใหม่");
 
             if (score is null)
             {
@@ -74,10 +84,9 @@ public static class ScoreEndpoints
                 db.Scores.Add(score);
             }
 
-            var changed = ScoreWriter.Set(db, score, req.Value, user.UserId(), DateTime.UtcNow);
-            if (changed) await db.SaveChangesAsync();
+            if (ScoreWriter.Set(db, score, next, user.UserId(), DateTime.UtcNow)) await db.SaveChangesAsync();
 
-            return Results.Ok(new { req.ItemId, req.StudentId, score.Value });
+            return Results.Ok(new { req.ItemId, req.StudentId, score.Value, score.RawValue, score.Absent });
         });
 
         // ประวัติการแก้คะแนนของช่องหนึ่ง — ไว้ใช้ตอนเด็กท้วงว่าคะแนนไม่ตรง
@@ -102,9 +111,40 @@ public static class ScoreEndpoints
                 a.Id,
                 a.OldValue,
                 a.NewValue,
+                a.OldRawValue,
+                a.NewRawValue,
+                a.OldAbsent,
+                a.NewAbsent,
                 a.At,
                 By = teachers.GetValueOrDefault(a.TeacherId, "ครูที่ถูกลบไปแล้ว"),
             }));
         });
     }
+
+    /// แปลงคำขอเป็นสถานะใหม่ของช่อง พร้อมตรวจค่า · ตัวเลขคิดเป็นมาจาก ScoreMath ที่เดียว หน้าเว็บแค่แสดงตัวอย่าง
+    static (ScoreState Next, string? Error) NextState(AssessmentItem item, SetScoreRequest req)
+    {
+        if (req.Absent) return (ScoreState.AbsentState, null);
+
+        if (req.RawValue is { } raw)
+        {
+            if (item.RawMaxScore is not { } rawMax) return (default, "รายการนี้ไม่มีคะแนนจริง");
+            if (Validate.Score(raw, rawMax) is { } rawError) return (default, rawError);
+
+            var value = req.Value ?? ScoreMath.Scale(raw, rawMax, item.MaxScore, item.Decimals);
+            return Validate.Score(value, item.MaxScore) is { } valueError
+                ? (default, valueError)
+                : (new ScoreState(value, raw, false), null);
+        }
+
+        return Validate.Score(req.Value, item.MaxScore) is { } error
+            ? (default, error)
+            : (new ScoreState(req.Value, null, false), null);
+    }
+
+    static string Describe(ScoreState s) =>
+        s.Absent ? "ขาดสอบ"
+        : s.Value is null && s.RawValue is null ? "ว่าง"
+        : s.RawValue is { } raw ? $"{raw:0.##} → {s.Value:0.##}"
+        : $"{s.Value:0.##}";
 }

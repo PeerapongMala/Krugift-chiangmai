@@ -12,8 +12,11 @@ public record TermItemVisibilityRequest(string Name, bool Visible);
 /// เพิ่มรายการคะแนนให้ทุกห้องในภาคเรียนพร้อมกัน
 public record TermItemCreateRequest(string Name, decimal MaxScore, bool TeacherOnly = false);
 
-/// แก้ชื่อหรือคะแนนเต็มของรายการชื่อ Name ทุกห้องในภาคเรียน
-public record TermItemUpdateRequest(string Name, string NewName, decimal MaxScore);
+/// แก้ชื่อ คะแนนเต็ม หรือทศนิยมของคะแนนที่คิดเป็น ของรายการชื่อ Name ทุกห้องในภาคเรียน · Decimals null = ไม่แก้
+public record TermItemUpdateRequest(string Name, string NewName, decimal MaxScore, int? Decimals = null);
+
+/// เปิด/ปิดให้นักเรียนเห็นคะแนนจริงเป็นบรรทัดรอง · Name null = ทุกรายการที่มีคะแนนจริงในภาคเรียน
+public record TermItemShowRawRequest(string? Name, bool Show);
 
 /// <summary>
 /// จัดการรายการคะแนน "ทั้งภาคเรียน" ทีเดียว แทนการไล่ทำทีละห้อง
@@ -40,7 +43,10 @@ public static class TermItemEndpoints
                     i.MaxScore,
                     i.TeacherOnly,
                     i.SortOrder,
-                    Scored = db.Scores.Count(s => s.ItemId == i.Id && s.Value != null),
+                    i.RawMaxScore,
+                    i.ShowRaw,
+                    i.Decimals,
+                    Scored = db.Scores.Count(s => s.ItemId == i.Id && (s.Value != null || s.Absent)),
                     // ช่องที่ยังมีเศษ ใช้บอกครูว่ากดปัดแล้วจะเปลี่ยนกี่ช่อง
                     Fractional = db.Scores.Count(s => s.ItemId == i.Id && s.Value != null && s.Value != Math.Floor(s.Value!.Value)),
                 })
@@ -55,6 +61,10 @@ public static class TermItemEndpoints
                     // null = คละกัน (บางห้องซ่อน บางห้องไม่ซ่อน หรือคะแนนเต็มไม่เท่ากัน)
                     Visible = grp.All(i => !i.TeacherOnly) ? true : grp.All(i => i.TeacherOnly) ? false : (bool?)null,
                     MaxScore = grp.Select(i => i.MaxScore).Distinct().Count() == 1 ? grp.First().MaxScore : (decimal?)null,
+                    // คะแนนจริงเต็ม · null = รายการคอลัมน์เดียว (หรือคละกัน ซึ่งไม่ควรเกิดกับไฟล์ครู)
+                    RawMaxScore = grp.Select(i => i.RawMaxScore).Distinct().Count() == 1 ? grp.First().RawMaxScore : null,
+                    ShowRaw = grp.All(i => i.ShowRaw) ? true : grp.All(i => !i.ShowRaw) ? false : (bool?)null,
+                    Decimals = grp.Max(i => i.Decimals),
                     ScoredCount = grp.Sum(i => i.Scored),
                     FractionalCount = grp.Sum(i => i.Fractional),
                     SortOrder = grp.Min(i => i.SortOrder),
@@ -129,14 +139,32 @@ public static class TermItemEndpoints
             if (highest > req.MaxScore)
                 return Problems.Conflict($"มีคะแนนที่กรอกไว้สูงถึง {highest:0.##} ลดคะแนนเต็มต่ำกว่านั้นไม่ได้");
 
+            if (req.Decimals is < 0 or > ScoreMath.MaxDecimals)
+                return Problems.Invalid($"ทศนิยมต้องอยู่ระหว่าง 0 ถึง {ScoreMath.MaxDecimals} ตำแหน่ง");
+
             foreach (var item in items)
             {
                 item.Name = newName;
                 item.MaxScore = req.MaxScore;
+                if (req.Decimals is { } decimals) item.Decimals = decimals;
             }
             await db.SaveChangesAsync();
 
             return Results.Ok(new { Classrooms = items.Count });
+        });
+
+        // คะแนนจริงเป็นบรรทัดรองใต้คะแนนที่นักเรียนเห็น · บางวิชาครูอยากโชว์ บางวิชาไม่ จึงตั้งต่อรายการและทั้งวิชาได้
+        g.MapPatch("/items/show-raw", async (int termId, TermItemShowRawRequest req, ClaimsPrincipal user, AppDbContext db) =>
+        {
+            if (await db.FindTerm(user, termId) is null) return Problems.NotFound("ภาคเรียนนี้");
+
+            var name = req.Name?.Trim();
+            var changed = await db.ItemsOf(user)
+                .Where(i => i.Classroom.TermId == termId && i.RawMaxScore != null && (name == null || i.Name == name))
+                .ExecuteUpdateAsync(set => set.SetProperty(i => i.ShowRaw, req.Show));
+
+            if (changed == 0) return Problems.NotFound("รายการที่มีคะแนนจริงในภาคเรียนนี้");
+            return Results.Ok(new { Items = changed });
         });
 
         g.MapPatch("/items/visibility", async (int termId, TermItemVisibilityRequest req, ClaimsPrincipal user, AppDbContext db) =>
@@ -208,7 +236,7 @@ public static class TermItemEndpoints
             foreach (var score in scores)
             {
                 var whole = Rounding.ToWhole(score.Value!.Value, score.Item.MaxScore);
-                if (ScoreWriter.Set(db, score, whole, teacherId, now)) changed++;
+                if (ScoreWriter.Set(db, score, ScoreState.Of(score) with { Value = whole }, teacherId, now)) changed++;
             }
 
             await db.SaveChangesAsync();

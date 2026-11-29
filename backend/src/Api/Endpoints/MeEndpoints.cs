@@ -28,31 +28,31 @@ public static class MeEndpoints
                     Classroom = e.Classroom.Name,
                     Term = e.Classroom.Term.Name,
                     e.No,
-                    // รายการที่ครูตั้งไว้ว่าดูคนเดียว (เช่น คะแนนดิบก่อนคิดเป็นคะแนนเก็บ) เด็กไม่เห็น
+                    // รายการที่ครูตั้งไว้ว่าดูคนเดียว เด็กไม่เห็น
                     Items = e.Classroom.Items
                         .Where(i => !i.TeacherOnly)
                         .OrderBy(i => i.SortOrder).ThenBy(i => i.Id)
-                        .Select(i => new ItemRow(
+                        .Select(i => new
+                        {
                             i.Id,
                             i.Name,
                             i.MaxScore,
-                            i.SourceKey,
-                            db.Scores
-                                .Where(s => s.ItemId == i.Id && s.StudentId == studentId)
-                                .Select(s => s.Value)
-                                .FirstOrDefault()))
+                            i.RawMaxScore,
+                            i.ShowRaw,
+                            Score = db.Scores.FirstOrDefault(s => s.ItemId == i.Id && s.StudentId == studentId),
+                        })
                         .ToList(),
                 })
                 .ToListAsync();
 
-            // คะแนนจริงที่ครูเปิดให้เห็นถูกรวมเป็นบรรทัดรองของคู่ที่หารแล้ว (ScoreLines) ไม่แยกการ์ด
             return Results.Ok(enrollments.Select(e => new
             {
                 e.ClassroomId,
                 e.Classroom,
                 e.Term,
                 e.No,
-                Items = ScoreLines.Fold(e.Items),
+                Items = ScoreLines.From(e.Items.Select(i => new ItemRow(i.Id, i.Name, i.MaxScore, i.RawMaxScore, i.ShowRaw,
+                    i.Score?.Value, i.Score?.RawValue, i.Score?.Absent ?? false))),
             }));
         });
     }

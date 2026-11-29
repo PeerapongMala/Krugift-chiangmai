@@ -22,10 +22,13 @@ public static class ImportTemplates
     /// หัวคอลัมน์คะแนนใส่คะแนนเต็มไว้ในวงเล็บ ครูจะได้รู้ว่าเต็มเท่าไรโดยไม่ต้องเปิดเว็บเทียบ
     static string ItemHeader(string name, decimal maxScore) => $"{name} ({Cells.Format(maxScore)})";
 
+    /// ช่องขาดสอบในไฟล์ส่งออก · เขียนเป็นคำ ไม่ปล่อยว่าง ครูจะได้แยกออกจากช่องที่ยังไม่กรอก
+    const string AbsentText = "ขาดสอบ";
+
     /// ไฟล์เดียวของห้องหนึ่งห้อง 2 ชีท: รายชื่อนักเรียน กับ ตารางคะแนน
     /// ครูกดส่งออกครั้งเดียวได้ครบ ไม่ต้องเลือกว่าจะเอาอะไร
     public static byte[] Classroom(IReadOnlyList<ExistingItem> items, IReadOnlyList<ExistingEnrollment> students,
-        IReadOnlyDictionary<(int ItemId, int StudentId), decimal?> scores)
+        IReadOnlyDictionary<(int ItemId, int StudentId), (decimal? Value, bool Absent)> scores)
     {
         using var workbook = new XLWorkbook();
 
@@ -38,8 +41,11 @@ public static class ImportTemplates
         WriteStudents(sheet, students, (row, student) =>
         {
             for (var i = 0; i < items.Count; i++)
-                if (scores.GetValueOrDefault((items[i].Id, student.StudentId)) is { } value)
-                    sheet.Cell(row, FirstItemColumn + i).SetValue((double)value);
+            {
+                var (value, absent) = scores.GetValueOrDefault((items[i].Id, student.StudentId));
+                if (absent) sheet.Cell(row, FirstItemColumn + i).SetValue(AbsentText);
+                else if (value is { } v) sheet.Cell(row, FirstItemColumn + i).SetValue((double)v);
+            }
         });
 
         // ดักตั้งแต่ตอนพิมพ์ใน Excel · server ยังตรวจซ้ำทุกครั้ง เพราะไฟล์แก้นอก Excel ได้

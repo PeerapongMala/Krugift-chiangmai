@@ -137,6 +137,17 @@ public class AssessmentItem
 
     [Comment("ชื่อตามหัวตารางในไฟล์ครู ใช้จับคู่ตอนนำเข้าซ้ำ ครูจึงเปลี่ยนชื่อที่แสดงได้โดยไม่เกิดรายการซ้ำ · ว่าง = สร้างในเว็บเอง")]
     public string SourceKey { get; set; } = "";
+
+    // 1 การสอบ = 1 รายการ: ไฟล์ครูมีสอบครั้งเดียว 2 คอลัมน์ (คะแนนจริง 34/40 · คิดเป็น 4.3/5)
+    // เดิมเก็บเป็น 2 รายการ ระบบไม่รู้ว่าเกี่ยวกัน → รวมนับซ้ำ ตั้งขาดสอบ 2 ที่ · ตอนนี้อยู่ในรายการเดียว
+    [Comment("คะแนนจริงเต็ม (เช่น 40) ก่อนคิดเป็น MaxScore · null = รายการคอลัมน์เดียว · ไม่นับในคะแนนรวม")]
+    public decimal? RawMaxScore { get; set; }
+
+    [Comment("true = นักเรียนเห็นคะแนนจริงเป็นบรรทัดรองใต้คะแนนที่คิดเป็นแล้ว")]
+    public bool ShowRaw { get; set; }
+
+    [Comment("ทศนิยมของคะแนนที่คิดเป็น ใช้ตอนครูแก้คะแนนจริงในเว็บแล้วระบบคิดให้ (0-2)")]
+    public int Decimals { get; set; }
 }
 
 [Comment("คะแนนของนักเรียนต่อรายการ · แก้ผ่านแอปเท่านั้น เพื่อให้มีประวัติใน ScoreAudits")]
@@ -152,8 +163,14 @@ public class Score
 
     public Student Student { get; set; } = null!;
 
-    [Comment("คะแนนที่ได้ · null = ยังไม่ได้กรอก · ห้ามเกินคะแนนเต็ม (ตรวจในแอป)")]
+    [Comment("คะแนนที่ได้ (คิดเป็นแล้ว) · null = ยังไม่ได้กรอก · ห้ามเกินคะแนนเต็ม (ตรวจในแอป)")]
     public decimal? Value { get; set; }
+
+    [Comment("คะแนนจริงก่อนคิดเป็น (เช่น 34 จาก 40) · ใช้กับรายการที่มี RawMaxScore · null = ไม่มี")]
+    public decimal? RawValue { get; set; }
+
+    [Comment("ขาดสอบ · Value/RawValue เป็น null · ไม่นับในคะแนนรวม")]
+    public bool Absent { get; set; }
 }
 
 // ponytail: ไม่มี FK ตั้งใจให้ประวัติยังอยู่แม้ลบรายการหรือนักเรียนไปแล้ว
@@ -174,6 +191,19 @@ public class ScoreAudit
 
     [Comment("คะแนนหลังแก้ · null = ล้างเป็นว่าง")]
     public decimal? NewValue { get; set; }
+
+    // เก็บทั้งก่อนและหลังของทุกช่อง · ช่องไหนก่อน = หลัง แปลว่าครั้งนั้นไม่ได้แก้ช่องนั้น
+    [Comment("คะแนนจริงก่อนแก้")]
+    public decimal? OldRawValue { get; set; }
+
+    [Comment("คะแนนจริงหลังแก้")]
+    public decimal? NewRawValue { get; set; }
+
+    [Comment("ขาดสอบก่อนแก้")]
+    public bool OldAbsent { get; set; }
+
+    [Comment("ขาดสอบหลังแก้")]
+    public bool NewAbsent { get; set; }
 
     [Comment("ครูที่แก้ (Teachers.Id · อาจถูกลบไปแล้ว)")]
     public int TeacherId { get; set; }
