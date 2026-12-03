@@ -68,6 +68,7 @@ public static class PublicEndpoints
                     e.ClassroomId,
                     Term = e.Classroom.Term.Name,
                     Name = e.Student.FirstName + " " + e.Student.LastName,
+                    e.Student.Nickname,
                 })
                 .ToListAsync();
             if (enrollments.Count == 0) return Wrong();
@@ -96,6 +97,7 @@ public static class PublicEndpoints
             return Results.Ok(new
             {
                 enrollments[0].Name,
+                enrollments[0].Nickname,
                 Classroom = room,
                 // เลขที่ที่คนกรอกเข้ามาเอง ส่งกลับไปแสดงบนหน้าผล จะได้มั่นใจว่าเปิดถูกคน
                 req.No,

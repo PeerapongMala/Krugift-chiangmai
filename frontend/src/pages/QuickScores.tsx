@@ -15,6 +15,7 @@ import { validate } from '@/lib/validate'
 
 type Result = {
   name: string
+  nickname: string
   classroom: string
   no: number
   /** หนึ่งก้อนต่อหนึ่งวิชา (ภาคเรียนในระบบ) เรียงใหม่สุดก่อน */
@@ -54,7 +55,7 @@ export default function QuickScores() {
   if (result) {
     return (
       <AuthCard
-        title={result.name}
+        title={result.nickname ? `${result.name} (${result.nickname})` : result.name}
         description={
           <span>
             ห้อง {result.classroom} เลขที่ {result.no}

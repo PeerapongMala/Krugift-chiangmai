@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { ClassroomTabs } from '@/components/ClassroomTabs'
 import { ExportButton } from '@/components/ExportButton'
@@ -91,7 +91,7 @@ export default function Scores() {
       </TabToolbar>
 
       <p className="mb-3 text-sm text-muted-foreground">
-        พิมพ์ <b>ข</b> ในช่อง = ขาดสอบ · สอบที่มีคะแนนจริง ให้กรอกคะแนนจริง ระบบคิดเป็นคะแนนเก็บให้
+        พิมพ์ <b>ข</b> ในช่อง หรือกดปุ่ม <b>ขาดสอบ</b> ใต้ช่อง = ขาดสอบ · สอบที่มีคะแนนจริง ให้กรอกคะแนนจริง ระบบคิดเป็นคะแนนเก็บให้
       </p>
 
       <FormError message={error} />
@@ -229,6 +229,10 @@ function ScoreCell({
   const [draft, setDraft] = useState(shown)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [focused, setFocused] = useState(false)
+  // กันบันทึกซ้อน: กดปุ่มขาดสอบแล้ว blur ตามมาระหว่างรอ server
+  const saving = useRef(false)
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   // เตือนแล้วหายเอง ครูไม่ต้องกดปิด
   useEffect(() => {
@@ -237,8 +241,11 @@ function ScoreCell({
     return () => clearTimeout(timer)
   }, [notice])
 
-  async function commit() {
-    const trimmed = draft.trim()
+  useEffect(() => () => clearTimeout(hideTimer.current), [])
+
+  async function commit(text = draft) {
+    if (saving.current) return
+    const trimmed = text.trim()
     const entry: Entry = ABSENT_WORDS.includes(trimmed)
       ? { absent: true }
       : { absent: false, number: trimmed === '' || trimmed === '.' ? null : Number(trimmed) }
@@ -259,10 +266,18 @@ function ScoreCell({
     }
 
     setNotice('')
+    saving.current = true
     setBusy(true)
     const ok = await onSave(entry)
+    saving.current = false
     setBusy(false)
     if (!ok) setDraft(shown)
+  }
+
+  // มือถือเปิดแป้นตัวเลข พิมพ์ ข ไม่ได้ จึงมีปุ่มให้กดแทนตอนกำลังแก้ช่องนี้
+  function markAbsent() {
+    setDraft(ABSENT_SHOWN)
+    void commit(ABSENT_SHOWN)
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -282,8 +297,16 @@ function ScoreCell({
           const next = toScoreInput(e.target.value)
           if (next !== null) setDraft(next)
         }}
-        onFocus={(e) => e.currentTarget.select()}
-        onBlur={commit}
+        onFocus={(e) => {
+          clearTimeout(hideTimer.current)
+          setFocused(true)
+          e.currentTarget.select()
+        }}
+        onBlur={() => {
+          void commit()
+          // ซ่อนปุ่มขาดสอบช้านิดหนึ่ง บนจอสัมผัสช่องจะ blur ก่อน click ของปุ่มมาถึง
+          hideTimer.current = setTimeout(() => setFocused(false), 250)
+        }}
         onKeyDown={onKeyDown}
         disabled={busy}
         inputMode="decimal"
@@ -292,6 +315,18 @@ function ScoreCell({
           busy ? 'opacity-50' : ''
         } ${current.absent ? 'bg-muted text-muted-foreground' : ''}`}
       />
+      {focused && !current.absent && (
+        <button
+          type="button"
+          // ไม่ให้ช่องหลุด focus ตอนกดด้วยเมาส์
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={markAbsent}
+          disabled={busy}
+          className="mx-auto mt-1 block w-16 rounded-md border border-input bg-card px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted"
+        >
+          ขาดสอบ
+        </button>
+      )}
       {/* คะแนนเก็บที่ระบบคิดจากคะแนนจริง · นับในรวม */}
       {hasRaw && !current.absent && current.value !== null && (
         <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">→ {current.value}</span>

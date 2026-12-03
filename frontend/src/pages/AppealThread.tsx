@@ -23,6 +23,7 @@ type Thread = {
   item: string
   maxScore: number
   score: number | null
+  absent: boolean
   classroom: string
   term: string
   student: string
@@ -108,7 +109,14 @@ export default function AppealThread() {
 
             <p className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-card px-3 py-2 text-sm">
               <span>
-                คะแนนตอนนี้ <b className="tabular-nums">{t.score ?? '—'}</b> / {t.maxScore}
+                คะแนนตอนนี้{' '}
+                {t.absent ? (
+                  <b>ขาดสอบ</b>
+                ) : (
+                  <>
+                    <b className="tabular-nums">{t.score ?? '—'}</b> / {t.maxScore}
+                  </>
+                )}
               </span>
               {isTeacher && (
                 <Link to={routes.classroomScores(t.classroomId)} className="underline underline-offset-2">

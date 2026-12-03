@@ -501,6 +501,12 @@ CLAUDE.local.md
 /adorable-capybara-characters-cartoon-style/
 /cute-capibara-character-different-poses/
 /cute-capybara-character-funny-flat-animal-vector/
+/*.zip
+/*.eps
+/5761b510-78f8-4706-9328-ea79063d649c.jpg
+
+# ค่าของ Obsidian เมื่อเปิดโฟลเดอร์นี้เป็น vault
+/.obsidian/
 
 # โฟลเดอร์ลองไอคอน เลือกแบบ a-front ไปใช้แล้วใน frontend/public/
 /favicon-options/

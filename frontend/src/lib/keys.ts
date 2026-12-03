@@ -29,6 +29,7 @@ export const routes = {
 export const qk = {
   me: ['me'] as const,
   myScores: ['my-scores'] as const,
+  myProfile: ['my-profile'] as const,
   /** ห้องที่เปิดดูคะแนนด่วน · ว่าง = ครูปิดทุกภาคเรียน หน้า login ใช้ซ่อนปุ่มดูคะแนนด่วน */
   publicRooms: ['public', 'classrooms'] as const,
 

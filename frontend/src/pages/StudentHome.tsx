@@ -18,9 +18,17 @@ type MyRoom = { classroomId: number; classroom: string; term: string; no: number
 
 type AppealTarget = { item: ScoreRow; classroom: string }
 
+type Profile = { title: string; firstName: string; lastName: string; nickname: string; studentCode: string }
+
+/** ชื่อเต็มพร้อมคำนำหน้าและชื่อเล่น เช่น "เด็กชายสมชาย ใจดี (ต้น)" */
+function fullName(p: Profile) {
+  return `${p.title}${p.firstName} ${p.lastName}${p.nickname ? ` (${p.nickname})` : ''}`
+}
+
 /** หน้าแรกของนักเรียนที่ล็อกอินแล้ว · server ดึงคะแนนจาก cookie ของเจ้าตัวเท่านั้น */
 export default function StudentHome() {
   const rooms = useQuery({ queryKey: qk.myScores, queryFn: () => api<MyRoom[]>('/me/scores') })
+  const profile = useQuery({ queryKey: qk.myProfile, queryFn: () => api<Profile>('/me/profile') })
   const [target, setTarget] = useState<AppealTarget | null>(null)
   const form = useSubmit()
   const navigate = useNavigate()
@@ -50,7 +58,18 @@ export default function StudentHome() {
 
   return (
     <>
-      <PageHeader title="คะแนนของฉัน" />
+      {/* ชื่อเต็ม + รหัส ให้เด็กเห็นทันทีว่าบัญชีนี้ผูกกับตัวเอง ถ้าไม่ใช่จะได้บอกครู */}
+      <PageHeader
+        title="คะแนนของฉัน"
+        description={
+          profile.data && (
+            <Meta className="text-sm">
+              <span className="font-medium text-foreground">{fullName(profile.data)}</span>
+              <span>รหัส {profile.data.studentCode}</span>
+            </Meta>
+          )
+        }
+      />
 
       <QueryState query={rooms} empty="ยังไม่มีคะแนน">
         {(list) => (
@@ -100,7 +119,7 @@ export default function StudentHome() {
               <span>{target.classroom}</span>
               <span>{target.item.name}</span>
               <span>
-                ได้ {target.item.value ?? '—'} / {target.item.maxScore}
+                {target.item.absent ? 'ขาดสอบ' : `ได้ ${target.item.value ?? '—'} / ${target.item.maxScore}`}
               </span>
             </Meta>
           )

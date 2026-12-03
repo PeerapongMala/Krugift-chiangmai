@@ -101,7 +101,7 @@ public static class AppealEndpoints
 
             var score = await db.Scores
                 .Where(s => s.ItemId == appeal.ItemId && s.StudentId == appeal.StudentId)
-                .Select(s => s.Value)
+                .Select(s => new { s.Value, s.Absent })
                 .FirstOrDefaultAsync();
 
             return Results.Ok(new
@@ -113,7 +113,9 @@ public static class AppealEndpoints
                 appeal.Item.ClassroomId,
                 Item = appeal.Item.Name,
                 appeal.Item.MaxScore,
-                Score = score,
+                Score = score?.Value,
+                // ขาดสอบโชว์เป็นคำ ไม่ใช่ขีดว่าง ครูกับเด็กจะได้คุยเรื่องเดียวกัน
+                Absent = score?.Absent ?? false,
                 Classroom = appeal.Item.Classroom.Name,
                 Term = appeal.Item.Classroom.Term.Name,
                 Student = $"{appeal.Student.FirstName} {appeal.Student.LastName}",

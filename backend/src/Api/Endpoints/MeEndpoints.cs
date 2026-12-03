@@ -13,6 +13,17 @@ public static class MeEndpoints
     {
         var g = app.MapGroup("/api/me").RequireAuthorization(AuthSetup.Student);
 
+        // ชื่อเต็ม + ชื่อเล่น โชว์หัวหน้าคะแนน เด็กจะได้เห็นว่าเข้าถูกคน (ชื่อใน cookie มีแค่ชื่อ-นามสกุล)
+        g.MapGet("/profile", async (ClaimsPrincipal user, AppDbContext db) =>
+        {
+            var studentId = user.UserId();
+            var profile = await db.Students
+                .Where(s => s.Id == studentId)
+                .Select(s => new { s.Title, s.FirstName, s.LastName, s.Nickname, s.StudentCode })
+                .FirstOrDefaultAsync();
+            return profile is null ? Problems.NotFound("ข้อมูลนักเรียน") : Results.Ok(profile);
+        });
+
         // คะแนนทุกห้องที่ลงชื่อไว้ เรียงจากภาคเรียนล่าสุด
         g.MapGet("/scores", async (ClaimsPrincipal user, AppDbContext db) =>
         {
