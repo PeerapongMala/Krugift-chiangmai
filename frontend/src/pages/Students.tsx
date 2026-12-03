@@ -29,15 +29,23 @@ type Student = {
   hasGoogle: boolean
   googleEmail: string | null
   lastLoginAt: string | null
+  /** ยกเลิกการเชื่อมครั้งล่าสุดที่ยังกู้คืนได้ · มีเฉพาะตอนนี้ไม่ได้เชื่อมอยู่ */
+  unlinked?: { email: string | null; at: string } | null
 }
 
 // แบบเดียวกับเวลาในหน้าสอบถามคะแนน เช่น "3 ธ.ค. 2569 20:35"
+function thaiTime(at: string) {
+  return new Date(at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 function lastLogin(at: string) {
-  return `ล็อกอินล่าสุด ${new Date(at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}`
+  return `ล็อกอินล่าสุด ${thaiTime(at)}`
 }
 
 // คนที่เชื่อมก่อนระบบเริ่มเก็บอีเมล (ธ.ค. 2569) จะยังไม่มีอีเมล จนกว่าจะเข้าระบบรอบถัดไป
 function googleStatus(s: Student) {
+  if (!s.hasGoogle && s.unlinked)
+    return `ยกเลิกการเชื่อมแล้ว ${thaiTime(s.unlinked.at)}${s.unlinked.email ? ` (เดิม ${s.unlinked.email})` : ''}`
   if (!s.hasGoogle) return 'ยังไม่เคยเข้าสู่ระบบ'
   return s.googleEmail ? `เชื่อมกับ ${s.googleEmail}` : 'เชื่อม Google แล้ว (อีเมลจะขึ้นเมื่อเข้าระบบครั้งถัดไป)'
 }
@@ -136,6 +144,20 @@ export default function Students() {
     })
   }
 
+  async function relink(s: Student) {
+    const ok = await confirm({
+      title: 'กู้คืนการเชื่อมบัญชี Google?',
+      description: `${s.firstName} ${s.lastName}${s.unlinked?.email ? ` · ${s.unlinked.email}` : ''} · นักเรียนจะเข้าระบบด้วยบัญชีเดิมได้อีกครั้ง`,
+      confirmLabel: 'กู้คืน',
+    })
+    if (!ok) return
+
+    await rowAction.run(async () => {
+      await api(`/students/${s.studentId}/relink`, { method: 'POST' })
+      await refresh()
+    })
+  }
+
   return (
     <>
       <Link to={routes.teacher} className="mb-3 inline-block text-sm text-muted-foreground hover:text-foreground">
@@ -181,6 +203,11 @@ export default function Students() {
                   {s.hasGoogle && (
                     <Button variant="outline" size="sm" disabled={rowAction.busy} onClick={() => unlink(s)}>
                       ยกเลิกการเชื่อม
+                    </Button>
+                  )}
+                  {!s.hasGoogle && s.unlinked && (
+                    <Button variant="outline" size="sm" disabled={rowAction.busy} onClick={() => relink(s)}>
+                      กู้คืนการเชื่อม
                     </Button>
                   )}
                   <Button variant="destructive" size="sm" disabled={rowAction.busy} onClick={() => takeOut(s)}>

@@ -221,6 +221,36 @@ public class ScoreAudit
     public DateTime At { get; set; } = DateTime.UtcNow;
 }
 
+/// ครูกดยกเลิกการเชื่อมแล้ว GoogleSub หายจาก Students ถ้าไม่เก็บไว้ที่นี่ กดผิดคนจะกู้ไม่ได้เลย (ธ.ค. 2569)
+/// ไม่มี FK แบบเดียวกับ ScoreAudits ประวัติอยู่ต่อแม้ลบนักเรียนหรือครูไปแล้ว
+[Comment("ประวัติการยกเลิกการเชื่อมบัญชี Google ของนักเรียน · ใช้กู้คืนการเชื่อม · ตั้งใจไม่มี FK")]
+public class GoogleUnlink
+{
+    [Comment("รหัสภายในระบบ")]
+    public long Id { get; set; }
+
+    [Comment("นักเรียนที่ถูกยกเลิกการเชื่อม (Students.Id)")]
+    public int StudentId { get; set; }
+
+    [Comment("บัญชี Google ที่เคยเชื่อม (Google subject id) · ใช้กู้คืน")]
+    public required string GoogleSub { get; set; }
+
+    [Comment("อีเมลของบัญชีนั้น · null = เชื่อมก่อนระบบเริ่มเก็บอีเมล")]
+    public string? GoogleEmail { get; set; }
+
+    [Comment("เวลาล็อกอินล่าสุดก่อนถูกยกเลิก (UTC)")]
+    public DateTime? LastLoginAt { get; set; }
+
+    [Comment("ครูที่กดยกเลิก (Teachers.Id · อาจถูกลบไปแล้ว)")]
+    public int TeacherId { get; set; }
+
+    [Comment("เวลาที่ยกเลิก (UTC)")]
+    public DateTime UnlinkedAt { get; set; } = DateTime.UtcNow;
+
+    [Comment("เวลาที่กู้คืน (UTC) · null = ยังไม่กู้")]
+    public DateTime? RestoredAt { get; set; }
+}
+
 public enum AppealStatus { Open, Answered, Closed }
 
 [Comment("คำถามเรื่องคะแนนจากนักเรียน (หน้าเว็บเรียกว่า สอบถามคะแนน) · มีคำถามที่ยังไม่เสร็จสิ้นได้ครั้งละหนึ่งคำถามต่อรายการ")]

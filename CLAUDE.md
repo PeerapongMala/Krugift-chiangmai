@@ -96,7 +96,7 @@ frontend/src/pages/             1 ไฟล์ต่อ 1 หน้า
 ## สถานะ (อัปเดตทุกครั้งที่จบ milestone)
 - [x] M1 Scaffold
 - [x] M2 DB schema + migration (รันบน Neon แล้ว)
-- [x] M3 Auth: Google OAuth + claim ด้วยรหัสนักเรียนอย่างเดียว (หน้าเว็บให้พิมพ์ซ้ำ 2 ช่อง · ไม่ใช้ห้อง/เลขที่เพราะเลขที่เปลี่ยนได้กลางปี) · เก็บ `Students.GoogleEmail` ตอน claim และอัปเดตทุกครั้งที่ล็อกอิน ให้ครูเห็นในหน้ารายชื่อว่าเชื่อมกับอีเมลไหน (GoogleSub ย้อนเป็นอีเมลไม่ได้) · เก็บ `Students.LastLoginAt` ทุกครั้งที่ล็อกอิน Google (ไม่นับทุกคำขอ) · unlink ล้างทั้ง 3 ช่อง + ครู 2 ยศ (Owner/Teacher) · ทดสอบ runtime แล้ว
+- [x] M3 Auth: Google OAuth + claim ด้วยรหัสนักเรียนอย่างเดียว (หน้าเว็บให้พิมพ์ซ้ำ 2 ช่อง · ไม่ใช้ห้อง/เลขที่เพราะเลขที่เปลี่ยนได้กลางปี) · เก็บ `Students.GoogleEmail` ตอน claim และอัปเดตทุกครั้งที่ล็อกอิน ให้ครูเห็นในหน้ารายชื่อว่าเชื่อมกับอีเมลไหน (GoogleSub ย้อนเป็นอีเมลไม่ได้) · เก็บ `Students.LastLoginAt` ทุกครั้งที่ล็อกอิน Google (ไม่นับทุกคำขอ) · unlink ล้างทั้ง 3 ช่องแต่เก็บค่าเดิมลง `GoogleUnlinks` (ไม่มี FK แบบ ScoreAudits) ครูกด "กู้คืนการเชื่อม" ได้ (`POST /api/students/{id}/relink` · ห้ามกู้ถ้าบัญชีเดิมไปเชื่อมคนอื่นแล้ว) + ครู 2 ยศ (Owner/Teacher) · ทดสอบ runtime แล้ว
 - [x] M4 หน้าครู: ภาคเรียน/ห้อง/นักเรียน/รายการ + ตารางคะแนน + audit + optimistic concurrency · เมนู responsive · ดูคะแนนด่วนไม่ต้องล็อกอิน
 - [x] M5 นำเข้าไฟล์ครูจริง (8 ชีท ชีทละห้อง) preview + all-or-nothing ที่ `/teacher/terms/:termId/import` · การนำเข้าแบบ template ระดับห้องถูกถอดออกแล้ว (2026-09-20)
 - [x] M6 หน้านักเรียน: คะแนนของฉัน (`/api/me/scores` ดึง studentId จาก cookie เท่านั้น)

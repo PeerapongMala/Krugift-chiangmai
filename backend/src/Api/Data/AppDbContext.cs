@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AssessmentItem> Items => Set<AssessmentItem>();
     public DbSet<Score> Scores => Set<Score>();
     public DbSet<ScoreAudit> ScoreAudits => Set<ScoreAudit>();
+    public DbSet<GoogleUnlink> GoogleUnlinks => Set<GoogleUnlink>();
     public DbSet<Appeal> Appeals => Set<Appeal>();
     public DbSet<AppealMessage> AppealMessages => Set<AppealMessage>();
 
@@ -69,6 +70,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         });
 
         b.Entity<ScoreAudit>().HasIndex(x => new { x.ItemId, x.StudentId });
+
+        b.Entity<GoogleUnlink>().HasIndex(x => x.StudentId);
 
         b.Entity<Appeal>(e =>
         {

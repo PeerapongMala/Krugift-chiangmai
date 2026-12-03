@@ -38,6 +38,14 @@ public static class StudentEndpoints
                     // เห็นว่าเชื่อมกับอีเมลไหน ถ้ามีเพื่อนเชื่อมรหัสแทนจะได้รู้ว่าเป็นใคร
                     e.Student.GoogleEmail,
                     e.Student.LastLoginAt,
+                    // ยกเลิกการเชื่อมครั้งล่าสุดที่ยังไม่กู้ · โชว์เฉพาะตอนนี้ไม่ได้เชื่อมอยู่ ครูจะได้กดกู้คืนได้
+                    Unlinked = e.Student.GoogleSub != null
+                        ? null
+                        : db.GoogleUnlinks
+                            .Where(u => u.StudentId == e.StudentId && u.RestoredAt == null)
+                            .OrderByDescending(u => u.UnlinkedAt)
+                            .Select(u => new { Email = u.GoogleEmail, At = u.UnlinkedAt })
+                            .FirstOrDefault(),
                 })
                 .ToListAsync());
         });
@@ -148,12 +156,51 @@ public static class StudentEndpoints
                 .FirstOrDefaultAsync(e => e.StudentId == id);
             if (enrollment is null) return Problems.NotFound("นักเรียนคนนี้");
 
-            if (enrollment.Student.GoogleSub is null)
+            if (enrollment.Student.GoogleSub is not { } sub)
                 return Problems.Invalid("นักเรียนคนนี้ยังไม่ได้เชื่อมบัญชี Google");
 
-            enrollment.Student.GoogleSub = null;
-            enrollment.Student.GoogleEmail = null;
-            enrollment.Student.LastLoginAt = null;
+            var student = enrollment.Student;
+            db.GoogleUnlinks.Add(new GoogleUnlink
+            {
+                StudentId = student.Id,
+                GoogleSub = sub,
+                GoogleEmail = student.GoogleEmail,
+                LastLoginAt = student.LastLoginAt,
+                TeacherId = user.UserId(),
+            });
+            student.GoogleSub = null;
+            student.GoogleEmail = null;
+            student.LastLoginAt = null;
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        });
+
+        // กู้คืนการเชื่อมจากประวัติ ใช้ตอนครูกดยกเลิกผิดคน
+        g.MapPost("/students/{id:int}/relink", async (int id, ClaimsPrincipal user, AppDbContext db) =>
+        {
+            var enrollment = await db.EnrollmentsOf(user)
+                .Include(e => e.Student)
+                .FirstOrDefaultAsync(e => e.StudentId == id);
+            if (enrollment is null) return Problems.NotFound("นักเรียนคนนี้");
+
+            var student = enrollment.Student;
+            if (student.GoogleSub is not null)
+                return Problems.Conflict("นักเรียนคนนี้เชื่อมบัญชี Google อยู่แล้ว ต้องยกเลิกการเชื่อมก่อนจึงจะกู้คืนได้");
+
+            var log = await db.GoogleUnlinks
+                .Where(u => u.StudentId == id && u.RestoredAt == null)
+                .OrderByDescending(u => u.UnlinkedAt)
+                .FirstOrDefaultAsync();
+            if (log is null) return Problems.NotFound("ประวัติการเชื่อมของนักเรียนคนนี้");
+
+            // ระหว่างนั้นบัญชีเดิมอาจไปเชื่อมกับนักเรียนคนอื่นแล้ว (เช่น คนที่เข้าผิดไปเชื่อมรหัสของตัวเอง)
+            if (await db.Students.AnyAsync(s => s.GoogleSub == log.GoogleSub))
+                return Problems.Conflict("บัญชี Google นี้เชื่อมกับนักเรียนคนอื่นไปแล้ว กู้คืนไม่ได้");
+
+            student.GoogleSub = log.GoogleSub;
+            student.GoogleEmail = log.GoogleEmail;
+            student.LastLoginAt = log.LastLoginAt;
+            log.RestoredAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
             return Results.NoContent();
         });

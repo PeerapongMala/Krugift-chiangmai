@@ -226,6 +226,56 @@ namespace Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Api.Data.GoogleUnlink", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasComment("รหัสภายในระบบ");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("GoogleEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasComment("อีเมลของบัญชีนั้น · null = เชื่อมก่อนระบบเริ่มเก็บอีเมล");
+
+                    b.Property<string>("GoogleSub")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasComment("บัญชี Google ที่เคยเชื่อม (Google subject id) · ใช้กู้คืน");
+
+                    b.Property<DateTime?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasComment("เวลาล็อกอินล่าสุดก่อนถูกยกเลิก (UTC)");
+
+                    b.Property<DateTime?>("RestoredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasComment("เวลาที่กู้คืน (UTC) · null = ยังไม่กู้");
+
+                    b.Property<int>("StudentId")
+                        .HasColumnType("integer")
+                        .HasComment("นักเรียนที่ถูกยกเลิกการเชื่อม (Students.Id)");
+
+                    b.Property<int>("TeacherId")
+                        .HasColumnType("integer")
+                        .HasComment("ครูที่กดยกเลิก (Teachers.Id · อาจถูกลบไปแล้ว)");
+
+                    b.Property<DateTime>("UnlinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasComment("เวลาที่ยกเลิก (UTC)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId");
+
+                    b.ToTable("GoogleUnlinks", t =>
+                        {
+                            t.HasComment("ประวัติการยกเลิกการเชื่อมบัญชี Google ของนักเรียน · ใช้กู้คืนการเชื่อม · ตั้งใจไม่มี FK");
+                        });
+                });
+
             modelBuilder.Entity("Api.Data.Score", b =>
                 {
                     b.Property<int>("ItemId")
