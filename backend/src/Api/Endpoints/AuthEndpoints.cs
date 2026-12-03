@@ -72,12 +72,9 @@ public static class AuthEndpoints
             if (student is not null)
             {
                 // บันทึกทุกครั้งที่ล็อกอิน คนที่เชื่อมไว้ก่อนระบบเก็บอีเมลจะได้มีอีเมลตั้งแต่ล็อกอินรอบถัดไป
-                var studentEmail = StoredEmail(ext.Principal);
-                if (studentEmail is not null && student.GoogleEmail != studentEmail)
-                {
-                    student.GoogleEmail = studentEmail;
-                    await db.SaveChangesAsync();
-                }
+                student.GoogleEmail = StoredEmail(ext.Principal) ?? student.GoogleEmail;
+                student.LastLoginAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
 
                 await SignIn(http, AuthSetup.Student, student.Id, $"{student.FirstName} {student.LastName}");
                 return Results.Redirect("/student");
@@ -127,6 +124,7 @@ public static class AuthEndpoints
 
             student.GoogleSub = sub;
             student.GoogleEmail = StoredEmail(ext.Principal);
+            student.LastLoginAt = now;
             await db.SaveChangesAsync();
             await SignIn(http, AuthSetup.Student, student.Id, $"{student.FirstName} {student.LastName}");
             return Results.Ok(new { role = AuthSetup.Student });

@@ -28,6 +28,12 @@ type Student = {
   nickname: string
   hasGoogle: boolean
   googleEmail: string | null
+  lastLoginAt: string | null
+}
+
+// แบบเดียวกับเวลาในหน้าสอบถามคะแนน เช่น "3 ธ.ค. 2569 20:35"
+function lastLogin(at: string) {
+  return `ล็อกอินล่าสุด ${new Date(at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}`
 }
 
 // คนที่เชื่อมก่อนระบบเริ่มเก็บอีเมล (ธ.ค. 2569) จะยังไม่มีอีเมล จนกว่าจะเข้าระบบรอบถัดไป
@@ -164,6 +170,7 @@ export default function Students() {
                   <Meta>
                     <span>{s.studentCode}</span>
                     <span className="[overflow-wrap:anywhere]">{googleStatus(s)}</span>
+                    {s.hasGoogle && s.lastLoginAt && <span>{lastLogin(s.lastLoginAt)}</span>}
                   </Meta>
                 </div>
 

@@ -350,6 +350,10 @@ namespace Api.Data.Migrations
                         .HasColumnType("character varying(200)")
                         .HasComment("บัญชี Google ที่นักเรียนเชื่อมไว้ (Google subject id) · null = ยังไม่เคยเข้าสู่ระบบ");
 
+                    b.Property<DateTime?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasComment("เวลาที่ล็อกอินด้วย Google ครั้งล่าสุด (UTC) · null = ยังไม่เคย หรือล็อกอินก่อนระบบเริ่มเก็บ");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(200)

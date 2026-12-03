@@ -37,6 +37,7 @@ public static class StudentEndpoints
                     HasGoogle = e.Student.GoogleSub != null,
                     // เห็นว่าเชื่อมกับอีเมลไหน ถ้ามีเพื่อนเชื่อมรหัสแทนจะได้รู้ว่าเป็นใคร
                     e.Student.GoogleEmail,
+                    e.Student.LastLoginAt,
                 })
                 .ToListAsync());
         });
@@ -93,6 +94,7 @@ public static class StudentEndpoints
                 req.No,
                 HasGoogle = student.GoogleSub != null,
                 student.GoogleEmail,
+                student.LastLoginAt,
             });
         });
 
@@ -151,6 +153,7 @@ public static class StudentEndpoints
 
             enrollment.Student.GoogleSub = null;
             enrollment.Student.GoogleEmail = null;
+            enrollment.Student.LastLoginAt = null;
             await db.SaveChangesAsync();
             return Results.NoContent();
         });
