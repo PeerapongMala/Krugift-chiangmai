@@ -340,6 +340,11 @@ namespace Api.Data.Migrations
                         .HasColumnType("character varying(200)")
                         .HasComment("ชื่อ");
 
+                    b.Property<string>("GoogleEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasComment("อีเมลของบัญชี Google ที่เชื่อมไว้ (อัปเดตทุกครั้งที่ล็อกอิน) · null = ยังไม่เชื่อม หรือเชื่อมก่อนระบบเริ่มเก็บอีเมล");
+
                     b.Property<string>("GoogleSub")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")

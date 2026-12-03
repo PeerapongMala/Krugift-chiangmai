@@ -71,6 +71,14 @@ public static class AuthEndpoints
             var student = await db.Students.FirstOrDefaultAsync(s => s.GoogleSub == sub);
             if (student is not null)
             {
+                // บันทึกทุกครั้งที่ล็อกอิน คนที่เชื่อมไว้ก่อนระบบเก็บอีเมลจะได้มีอีเมลตั้งแต่ล็อกอินรอบถัดไป
+                var studentEmail = StoredEmail(ext.Principal);
+                if (studentEmail is not null && student.GoogleEmail != studentEmail)
+                {
+                    student.GoogleEmail = studentEmail;
+                    await db.SaveChangesAsync();
+                }
+
                 await SignIn(http, AuthSetup.Student, student.Id, $"{student.FirstName} {student.LastName}");
                 return Results.Redirect("/student");
             }
@@ -118,6 +126,7 @@ public static class AuthEndpoints
                 return Problems.Conflict("บัญชี Google นี้ถูกเชื่อมกับข้อมูลนักเรียนอื่นแล้ว");
 
             student.GoogleSub = sub;
+            student.GoogleEmail = StoredEmail(ext.Principal);
             await db.SaveChangesAsync();
             await SignIn(http, AuthSetup.Student, student.Id, $"{student.FirstName} {student.LastName}");
             return Results.Ok(new { role = AuthSetup.Student });
@@ -151,6 +160,12 @@ public static class AuthEndpoints
             });
         }
     }
+
+    // คอลัมน์ยาวได้ 200 ตัว อีเมลที่ยาวกว่านั้นข้ามไป ไม่ให้การล็อกอินพังเพราะบันทึกไม่ลง
+    static string? StoredEmail(ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.Email)?.ToLowerInvariant() is { Length: <= Limits.NameLength } email
+            ? email
+            : null;
 
     static async Task SignIn(HttpContext http, string role, int id, string name, bool isOwner = false)
     {

@@ -27,6 +27,13 @@ type Student = {
   lastName: string
   nickname: string
   hasGoogle: boolean
+  googleEmail: string | null
+}
+
+// คนที่เชื่อมก่อนระบบเริ่มเก็บอีเมล (ธ.ค. 2569) จะยังไม่มีอีเมล จนกว่าจะเข้าระบบรอบถัดไป
+function googleStatus(s: Student) {
+  if (!s.hasGoogle) return 'ยังไม่เคยเข้าสู่ระบบ'
+  return s.googleEmail ? `เชื่อมกับ ${s.googleEmail}` : 'เชื่อม Google แล้ว (อีเมลจะขึ้นเมื่อเข้าระบบครั้งถัดไป)'
 }
 
 export default function Students() {
@@ -111,7 +118,7 @@ export default function Students() {
   async function unlink(s: Student) {
     const ok = await confirm({
       title: 'ยกเลิกการเชื่อมบัญชี Google?',
-      description: `${s.firstName} ${s.lastName}`,
+      description: `${s.firstName} ${s.lastName}${s.googleEmail ? ` · ${s.googleEmail}` : ''}`,
       confirmLabel: 'ยกเลิกการเชื่อม',
       destructive: true,
     })
@@ -147,7 +154,8 @@ export default function Students() {
               <Row key={s.studentId}>
                 <span className="w-8 shrink-0 text-center text-sm text-muted-foreground">{s.no}</span>
 
-                <div className="min-w-0 flex-1">
+                {/* basis-48: จอแคบให้ปุ่มตกไปบรรทัดใหม่ ไม่บีบชื่อกับอีเมลจนเหลือคำละบรรทัด */}
+                <div className="min-w-0 flex-1 basis-48">
                   {/* ไม่ใส่คำนำหน้าในรายการ ชื่อไทยยาวอยู่แล้ว จอ 400px จะโดนตัดจนอ่านนามสกุลไม่ออก */}
                   <p className="truncate font-medium">
                     {s.firstName} {s.lastName}
@@ -155,7 +163,7 @@ export default function Students() {
                   </p>
                   <Meta>
                     <span>{s.studentCode}</span>
-                    <span>{s.hasGoogle ? 'เชื่อมบัญชี Google แล้ว' : 'ยังไม่เคยเข้าสู่ระบบ'}</span>
+                    <span className="[overflow-wrap:anywhere]">{googleStatus(s)}</span>
                   </Meta>
                 </div>
 

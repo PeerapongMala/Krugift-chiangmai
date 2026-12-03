@@ -35,6 +35,8 @@ public static class StudentEndpoints
                     e.Student.Nickname,
                     // ครูจะได้รู้ว่าใครยังไม่เคยเข้าระบบ จะได้ตามได้ถูกคน
                     HasGoogle = e.Student.GoogleSub != null,
+                    // เห็นว่าเชื่อมกับอีเมลไหน ถ้ามีเพื่อนเชื่อมรหัสแทนจะได้รู้ว่าเป็นใคร
+                    e.Student.GoogleEmail,
                 })
                 .ToListAsync());
         });
@@ -90,6 +92,7 @@ public static class StudentEndpoints
                 student.Nickname,
                 req.No,
                 HasGoogle = student.GoogleSub != null,
+                student.GoogleEmail,
             });
         });
 
@@ -147,6 +150,7 @@ public static class StudentEndpoints
                 return Problems.Invalid("นักเรียนคนนี้ยังไม่ได้เชื่อมบัญชี Google");
 
             enrollment.Student.GoogleSub = null;
+            enrollment.Student.GoogleEmail = null;
             await db.SaveChangesAsync();
             return Results.NoContent();
         });
